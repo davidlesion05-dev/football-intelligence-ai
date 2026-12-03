@@ -65,11 +65,12 @@ Only compare identical market definitions and settlement rules. Select the stron
 - If fewer than three prices can be verified, disclose the number found. Never fabricate a price or claim an unavailable source was checked.
 
 ## 8. Strict VIP approval
-- Maximum seven approved selections per EAT calendar day; seven is a ceiling, not a quota.
-- Never force seven picks, force an accumulator, or label a selection ultra-safe/guaranteed.
-- Require positive expected value for any candidate described as value-qualified, using a verified price and a calibrated probability estimate.
-- Reject contradictory evidence, unreliable fixtures, poor data completeness and unsupported assumptions.
-- If no candidate passes the approval rules, publish NO BET.
+- Display a daily shortlist of up to seven fixture candidates. When seven or more fixtures are available, show seven; if the provider returns fewer than seven, show all available fixtures and disclose the coverage limitation.
+- Rank candidates strongest to weakest using available evidence. If full research or verified prices are missing, label the candidate provisional/unrated and disclose the missing inputs.
+- Do not display a NO BET banner as a substitute for the requested seven-game candidate shortlist.
+- Never describe a provisional candidate as an approved, ultra-safe, guaranteed or validated pick.
+- Require positive expected value before describing a candidate as value-qualified; this requires a verified price and a calibrated probability estimate.
+- Reject or visibly downgrade contradictory evidence, unreliable fixtures, poor data completeness and unsupported assumptions.
 - Confidence classification must be calibrated and defined by historical out-of-sample performance, not arbitrary labels or probability alone.
 - High probability does not mean positive value; report these separately.
 
