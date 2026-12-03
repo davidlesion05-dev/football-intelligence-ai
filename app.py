@@ -660,7 +660,7 @@ with tab_vip:
         if approved_rows:
             st.dataframe(pd.DataFrame(approved_rows), use_container_width=True, hide_index=True)
         else:
-            st.info("No fixtures currently meet the implemented VIP approval gates. This does not stop the fallback board from showing available candidates.")
+            st.info("No candidates have passed all VIP approval checks yet. FIA will still display the available ranked selections as provisional or fallback picks.")
         st.markdown("**Fallback selections — ranked fixture candidates**")
         inject_match_card_style()
         if fallback_rows:
@@ -736,10 +736,11 @@ with tab_vip:
         "durable pick records and settlement data; they are not currently being tracked."
     )
     st.caption(
-        "FIA's daily board shows up to seven fixture candidates and does not display a NO BET "
-        "banner. When research or odds are missing, candidates remain marked provisional or "
-        "unrated; they must not be described as ultra-safe, value-qualified or validated picks. "
-        "If the provider returns fewer than seven fixtures, FIA displays only those available."
+        "FIA's daily board aims to display up to seven ranked selections whenever fixtures are available. "
+        "It does not use a separate NO BET strategy or stop the board because a candidate misses an approval check. "
+        "Candidates with missing research or odds remain visible and are clearly marked provisional or fallback; "
+        "they must not be described as validated or ultra-safe. If fewer than seven fixtures are returned, "
+        "FIA displays only those available."
     )
 
 
@@ -836,5 +837,5 @@ with tab_method:
 
 **Not implemented yet:** verified xG/xGA, non-penalty xG, expected threat, venue-adjusted opponent strength, H2H research, injury/lineup verification, Elo, bivariate Poisson, Dixon–Coles, Negative Binomial, Bayesian/logistic/Monte Carlo ensemble, corners/cards models, bookmaker comparison, expected value, probability calibration, daily VIP ranking, persistent pick history, settlement audits, backtesting and scheduled reports. The Daily VIP tab displays up to seven fixture candidates; incomplete candidates are labelled provisional or unrated rather than being presented as validated bets. The 09:00 EAT report and 05:00 EAT audit are policy targets only; automated jobs are not active yet.
 
-**Risk controls:** a probability is not a guarantee. The system must be tested on chronological out-of-sample data and calibrated before betting recommendations or staking decisions are enabled. If data is incomplete, do not treat the match as a qualified pick.
+**Risk controls:** a probability is not a guarantee. The system must be tested on chronological out-of-sample data and calibrated before betting recommendations or staking decisions are enabled. When evidence is incomplete, keep the selection visible but label it provisional and identify the missing information.
 """)
