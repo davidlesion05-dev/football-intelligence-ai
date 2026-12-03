@@ -334,7 +334,7 @@ def estimate_goal_rates(home_form, away_form):
     return max(0.10, min(home_rate, 4.5)), max(0.10, min(away_rate, 4.5))
 
 
-def render_match_card(competition, country, kickoff, home, away, market, odds, status=""):
+def render_match_card(competition, country, kickoff, home, away, market, odds, status="", probability=None):
     """Render a compact betting-pick card inspired by the user's reference screenshot."""
     import html
     values = [competition, country, kickoff, home, away, market, odds, status]
@@ -342,6 +342,7 @@ def render_match_card(competition, country, kickoff, home, away, market, odds, s
         html.escape(str(value or "")) for value in values
     ]
     status_html = f'<div class="fia-card-status">{status}</div>' if status else ""
+    safety_html = ('<div class="fia-safety-badge">ULTRA SAFETY ✅🎯</div>' if probability is not None and float(probability) >= 80.0 else "")
     card = f"""
     <div class="fia-match-card">
       <div class="fia-card-top">
@@ -355,6 +356,7 @@ def render_match_card(competition, country, kickoff, home, away, market, odds, s
         <div class="fia-odds"><strong>{odds}</strong><span>odds</span></div>
       </div>
       <div class="fia-market">{market}</div>
+      {safety_html}
       {status_html}
     </div>
     """
@@ -389,6 +391,9 @@ def inject_match_card_style():
     .fia-market {text-align:center; font-size:1.12rem; font-weight:650; color:#f5f8ff;
       background:rgba(28,65,106,.42); border-radius:10px; padding:12px 8px; margin-top:2px;}
     .fia-card-status {text-align:center; font-size:.82rem; color:#c4d0e3; padding-top:10px;}
+    .fia-safety-badge {display:table; margin:12px auto 0; padding:7px 14px;
+      border-radius:999px; background:rgba(20,145,91,.20); border:1px solid #31c48d;
+      color:#74f0b6; font-size:.9rem; font-weight:800; letter-spacing:.35px;}
     @media(max-width:640px) {
       .fia-match-card {padding:16px 14px;}
       .fia-card-match {grid-template-columns:1fr auto 1fr; gap:7px; padding:18px 0 12px;}
@@ -775,7 +780,8 @@ with tab_report:
         render_match_card(
             league, country, kickoff, home, away,
             pick["Selected market"], odds_display,
-            f'Rank #{pick["Rank"]} • Reported probability: {pick["Reported probability"]} • Fair odds: {pick["Fair odds"]} • Exact combined-market price: {exact_odds}'
+            f'Rank #{pick["Rank"]} • Reported probability: {pick["Reported probability"]} • Fair odds: {pick["Fair odds"]} • Exact combined-market price: {exact_odds}',
+            probability=float(pick["Reported probability"].rstrip("%"))
         )
     with st.expander("View all imported pricing details"):
         st.dataframe(pd.DataFrame(imported_picks), use_container_width=True, hide_index=True)
