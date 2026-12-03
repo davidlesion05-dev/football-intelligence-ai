@@ -7,15 +7,67 @@ import pandas as pd
 st.set_page_config(page_title="Football Intelligence AI", page_icon="⚽", layout="wide")
 
 API_URL = "https://v3.football.api-sports.io"
+TIMEZONE = "Africa/Dar_es_Salaam"
+COMPLETED_STATUSES = {"FT", "AET", "PEN"}
+
+
+def api_get(api_key: str, endpoint: str, params: dict):
+    response = requests.get(
+        f"{API_URL}/{endpoint}",
+        headers={"x-apisports-key": api_key},
+        params=params,
+        timeout=25,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if payload.get("errors"):
+        raise RuntimeError(str(payload["errors"]))
+    return payload.get("response", [])
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def load_fixtures(api_key: str, match_date: date):
+    return api_get(
+        api_key,
+        "fixtures",
+        {"date": match_date.isoformat(), "timezone": TIMEZONE},
+    )
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_recent_matches(api_key: str, team_id: int):
+    # Fetch a small recent sample to limit API usage. Only completed matches are used.
+    matches = api_get(
+        api_key,
+        "fixtures",
+        {"team": team_id, "last": 10, "timezone": TIMEZONE},
+    )
+    completed = [
+        item for item in matches
+        if item.get("fixture", {}).get("status", {}).get("short") in COMPLETED_STATUSES
+        and item.get("goals", {}).get("home") is not None
+        and item.get("goals", {}).get("away") is not None
+    ]
+    completed.sort(
+        key=lambda item: item.get("fixture", {}).get("timestamp", 0),
+        reverse=True,
+    )
+    return completed[:5]
+
 
 def poisson_probs(lam: float, max_goals: int = 10):
-    probs = [math.exp(-lam) * lam**k / math.factorial(k) for k in range(max_goals + 1)]
+    lam = max(0.05, min(float(lam), 5.0))
+    probs = [
+        math.exp(-lam) * lam**k / math.factorial(k)
+        for k in range(max_goals + 1)
+    ]
     total = sum(probs)
     return [p / total for p in probs]
 
+
 def analyse(home_xg: float, away_xg: float):
     hp, ap = poisson_probs(home_xg), poisson_probs(away_xg)
-    home = draw = away = over25 = btts = 0.0
+    home = draw = away = over15 = over25 = over35 = btts = 0.0
     scorelines = []
     for h, ph in enumerate(hp):
         for a, pa in enumerate(ap):
@@ -26,115 +78,252 @@ def analyse(home_xg: float, away_xg: float):
                 draw += p
             else:
                 away += p
+            if h + a >= 2:
+                over15 += p
             if h + a >= 3:
                 over25 += p
+            if h + a >= 4:
+                over35 += p
             if h > 0 and a > 0:
                 btts += p
             scorelines.append((p, f"{h}-{a}"))
     scorelines.sort(reverse=True)
     return {
-        "Home win": home, "Draw": draw, "Away win": away,
-        "Over 2.5": over25, "Under 2.5": 1 - over25,
-        "BTTS Yes": btts, "BTTS No": 1 - btts,
+        "Home win": home,
+        "Draw": draw,
+        "Away win": away,
+        "Over 1.5": over15,
+        "Over 2.5": over25,
+        "Under 2.5": 1 - over25,
+        "Over 3.5": over35,
+        "BTTS Yes": btts,
+        "BTTS No": 1 - btts,
         "Top scores": scorelines[:5],
     }
 
-def load_fixtures(api_key: str, match_date: date):
-    response = requests.get(
-        f"{API_URL}/fixtures",
-        headers={"x-apisports-key": api_key},
-        params={"date": match_date.isoformat(), "timezone": "Africa/Dar_es_Salaam"},
-        timeout=25,
+
+def team_form(matches, team_id: int):
+    scored, conceded, wins, draws, losses = [], [], 0, 0, 0
+    rows = []
+    for item in matches:
+        teams = item.get("teams", {})
+        goals = item.get("goals", {})
+        is_home = teams.get("home", {}).get("id") == team_id
+        gf = goals.get("home") if is_home else goals.get("away")
+        ga = goals.get("away") if is_home else goals.get("home")
+        if gf is None or ga is None:
+            continue
+        scored.append(float(gf))
+        conceded.append(float(ga))
+        if gf > ga:
+            outcome = "W"
+            wins += 1
+        elif gf == ga:
+            outcome = "D"
+            draws += 1
+        else:
+            outcome = "L"
+            losses += 1
+        opponent = teams.get("away" if is_home else "home", {}).get("name", "Opponent")
+        rows.append({
+            "Date": item.get("fixture", {}).get("date", "")[:10],
+            "Opponent": opponent,
+            "Venue": "Home" if is_home else "Away",
+            "Score": f"{goals.get('home')}-{goals.get('away')}",
+            "Result": outcome,
+        })
+    if not scored:
+        raise ValueError("No completed matches with score data were returned for this team.")
+    return {
+        "played": len(scored),
+        "gf": sum(scored) / len(scored),
+        "ga": sum(conceded) / len(conceded),
+        "record": f"{wins}W {draws}D {losses}L",
+        "rows": rows,
+    }
+
+
+def estimate_goal_rates(home_form, away_form):
+    # Goal-based proxy with modest league-average shrinkage and home advantage.
+    # These are NOT provider xG values.
+    home_rate = (
+        0.40 * home_form["gf"]
+        + 0.40 * away_form["ga"]
+        + 0.20 * 1.40
+    ) * 1.06
+    away_rate = (
+        0.40 * away_form["gf"]
+        + 0.40 * home_form["ga"]
+        + 0.20 * 1.15
     )
-    response.raise_for_status()
-    payload = response.json()
-    if payload.get("errors"):
-        raise RuntimeError(str(payload["errors"]))
-    return payload.get("response", [])
+    return max(0.10, min(home_rate, 4.5)), max(0.10, min(away_rate, 4.5))
+
+
+def get_secret_key():
+    try:
+        return st.secrets.get("API_FOOTBALL_KEY", "")
+    except Exception:
+        return ""
+
 
 st.title("⚽ Football Intelligence AI")
-st.caption("Evidence-led football analytics • Probability estimates, not guarantees")
+st.caption("Evidence-led football analytics • Transparent estimates, not guarantees")
 
 with st.sidebar:
     st.header("Data connection")
-    secret_key = st.secrets.get("API_FOOTBALL_KEY", "") if hasattr(st, "secrets") else ""
-    api_key = st.text_input("API-Football key", value=secret_key, type="password",
-                            help="For deployment, store this as API_FOOTBALL_KEY in Streamlit Secrets.")
+    secret_key = get_secret_key()
+    api_key = st.text_input(
+        "API-Football key",
+        value=secret_key,
+        type="password",
+        help="For deployment, store this as API_FOOTBALL_KEY in Streamlit Secrets.",
+    )
     selected_date = st.date_input("Fixture date", value=date.today())
     fetch = st.button("Load fixtures", type="primary", use_container_width=True)
     st.divider()
-    st.caption("Never commit your API key to GitHub. Use Streamlit Secrets.")
+    st.caption("Keep your API key private. Never commit it to GitHub.")
 
-tab_fixtures, tab_model, tab_method = st.tabs(["Fixtures", "Match model", "Method & limitations"])
+tab_fixtures, tab_model, tab_method = st.tabs(
+    ["Fixtures", "Match intelligence", "Method & limitations"]
+)
+
+if "fia_fixtures" not in st.session_state:
+    st.session_state.fia_fixtures = []
+if "fia_fixture_date" not in st.session_state:
+    st.session_state.fia_fixture_date = None
+
+if fetch:
+    if not api_key:
+        st.error("Add your API-Football key in Streamlit Secrets or the sidebar.")
+    else:
+        try:
+            with st.spinner("Retrieving fixtures..."):
+                st.session_state.fia_fixtures = load_fixtures(api_key, selected_date)
+                st.session_state.fia_fixture_date = selected_date
+        except requests.HTTPError as exc:
+            st.error(f"API request failed: {exc}. Check your key, subscription limits and API status.")
+        except Exception as exc:
+            st.error(f"Could not load fixtures: {exc}")
 
 with tab_fixtures:
-    st.subheader("Fixtures")
-    if fetch:
-        if not api_key:
-            st.error("Enter your API-Football key in the sidebar, or configure API_FOOTBALL_KEY in Streamlit Secrets.")
-        else:
-            try:
-                with st.spinner("Retrieving fixtures..."):
-                    fixtures = load_fixtures(api_key, selected_date)
-                if not fixtures:
-                    st.info("No fixtures were returned for this date in the provider's available coverage.")
-                else:
-                    rows = []
-                    for item in fixtures:
-                        teams = item.get("teams", {})
-                        league = item.get("league", {})
-                        status = item.get("fixture", {}).get("status", {})
-                        rows.append({
-                            "Kick-off": item.get("fixture", {}).get("date", ""),
-                            "League": league.get("name", ""),
-                            "Home": teams.get("home", {}).get("name", ""),
-                            "Away": teams.get("away", {}).get("name", ""),
-                            "Status": status.get("long", ""),
-                        })
-                    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-                    st.success(f"Retrieved {len(rows)} fixtures.")
-            except requests.HTTPError as exc:
-                st.error(f"API request failed: {exc}. Check your key, plan limits and API status.")
-            except Exception as exc:
-                st.error(f"Could not load fixtures: {exc}")
+    st.subheader("Worldwide fixtures")
+    fixtures = st.session_state.fia_fixtures
+    if st.session_state.fia_fixture_date:
+        st.caption(f"Showing provider coverage for {st.session_state.fia_fixture_date.isoformat()}")
+    if fixtures:
+        rows = []
+        for item in fixtures:
+            teams = item.get("teams", {})
+            league = item.get("league", {})
+            fixture = item.get("fixture", {})
+            status = fixture.get("status", {})
+            rows.append({
+                "Kick-off": fixture.get("date", ""),
+                "League": league.get("name", ""),
+                "Home": teams.get("home", {}).get("name", ""),
+                "Away": teams.get("away", {}).get("name", ""),
+                "Status": status.get("long", ""),
+            })
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.success(f"Retrieved {len(rows)} fixtures.")
     else:
-        st.info("Choose a date and tap **Load fixtures** to retrieve matches from API-Football.")
+        st.info("Choose a date in the sidebar and tap Load fixtures.")
 
 with tab_model:
-    st.subheader("Individual fixture probability calculator")
-    st.warning("This first model requires expected-goal inputs. It does not yet calculate team strengths automatically from historical data.")
-    c1, c2 = st.columns(2)
-    with c1:
-        home_name = st.text_input("Home team", "Home team")
-        home_xg = st.number_input("Home expected goals", min_value=0.05, max_value=5.0, value=1.45, step=0.05)
-    with c2:
-        away_name = st.text_input("Away team", "Away team")
-        away_xg = st.number_input("Away expected goals", min_value=0.05, max_value=5.0, value=1.10, step=0.05)
-    result = analyse(home_xg, away_xg)
-    st.markdown("#### Estimated market probabilities")
-    market_rows = [
-        ("1", result["Home win"]), ("X", result["Draw"]), ("2", result["Away win"]),
-        ("Over 2.5", result["Over 2.5"]), ("Under 2.5", result["Under 2.5"]),
-        ("BTTS Yes", result["BTTS Yes"]), ("BTTS No", result["BTTS No"]),
-    ]
-    cols = st.columns(4)
-    for idx, (label, probability) in enumerate(market_rows):
-        cols[idx % 4].metric(label, f"{probability:.1%}")
-    st.markdown("#### Most likely correct scores")
-    score_df = pd.DataFrame(
-        [{"Score": score, "Model probability": f"{prob:.1%}"} for prob, score in result["Top scores"]]
-    )
-    st.dataframe(score_df, use_container_width=True, hide_index=True)
-    st.caption(f"Model fixture: {home_name} vs {away_name}. Probabilities are conditional on the supplied expected-goal inputs.")
+    st.subheader("Automatic team-form analysis")
+    fixtures = st.session_state.fia_fixtures
+    if not fixtures:
+        st.info("Load fixtures first. Then select a match here for automatic recent-form analysis.")
+    elif not api_key:
+        st.warning("Your API key is not available. Add it in the sidebar.")
+    else:
+        options = {}
+        for index, item in enumerate(fixtures):
+            teams = item.get("teams", {})
+            league = item.get("league", {})
+            home_name = teams.get("home", {}).get("name", "Home")
+            away_name = teams.get("away", {}).get("name", "Away")
+            label = f"{home_name} vs {away_name} — {league.get('name', 'Unknown league')}"
+            options[label] = index
+        selected_label = st.selectbox("Select a fixture", list(options.keys()))
+        selected_fixture = fixtures[options[selected_label]]
+        home_team = selected_fixture.get("teams", {}).get("home", {})
+        away_team = selected_fixture.get("teams", {}).get("away", {})
+        home_id, away_id = home_team.get("id"), away_team.get("id")
+
+        if st.button("Analyse selected match", type="primary"):
+            if not home_id or not away_id:
+                st.error("The provider did not return valid team IDs for this fixture.")
+            else:
+                try:
+                    with st.spinner("Retrieving each team's latest completed matches..."):
+                        home_matches = load_recent_matches(api_key, int(home_id))
+                        away_matches = load_recent_matches(api_key, int(away_id))
+                        home_stats = team_form(home_matches, int(home_id))
+                        away_stats = team_form(away_matches, int(away_id))
+                        home_rate, away_rate = estimate_goal_rates(home_stats, away_stats)
+                        model = analyse(home_rate, away_rate)
+                    st.markdown(f"### {home_team.get('name')} vs {away_team.get('name')}")
+                    st.caption("Recent form sample: up to five completed matches per team.")
+                    c1, c2 = st.columns(2)
+                    with c1:
+                        st.markdown(f"**{home_team.get('name')}**")
+                        st.metric("Recent record", home_stats["record"])
+                        st.metric("Goals scored / match", f"{home_stats['gf']:.2f}")
+                        st.metric("Goals conceded / match", f"{home_stats['ga']:.2f}")
+                        st.metric("Estimated goals", f"{home_rate:.2f}")
+                        st.dataframe(pd.DataFrame(home_stats["rows"]), use_container_width=True, hide_index=True)
+                    with c2:
+                        st.markdown(f"**{away_team.get('name')}**")
+                        st.metric("Recent record", away_stats["record"])
+                        st.metric("Goals scored / match", f"{away_stats['gf']:.2f}")
+                        st.metric("Goals conceded / match", f"{away_stats['ga']:.2f}")
+                        st.metric("Estimated goals", f"{away_rate:.2f}")
+                        st.dataframe(pd.DataFrame(away_stats["rows"]), use_container_width=True, hide_index=True)
+
+                    st.markdown("#### Estimated market probabilities")
+                    market_rows = [
+                        ("1 — Home win", model["Home win"]),
+                        ("X — Draw", model["Draw"]),
+                        ("2 — Away win", model["Away win"]),
+                        ("Over 1.5", model["Over 1.5"]),
+                        ("Over 2.5", model["Over 2.5"]),
+                        ("Under 2.5", model["Under 2.5"]),
+                        ("Over 3.5", model["Over 3.5"]),
+                        ("BTTS Yes", model["BTTS Yes"]),
+                        ("BTTS No", model["BTTS No"]),
+                    ]
+                    metric_cols = st.columns(3)
+                    for idx, (market, probability) in enumerate(market_rows):
+                        metric_cols[idx % 3].metric(market, f"{probability:.1%}")
+                    st.markdown("#### Most likely correct scores")
+                    score_df = pd.DataFrame([
+                        {"Score": score, "Model probability": f"{prob:.1%}"}
+                        for prob, score in model["Top scores"]
+                    ])
+                    st.dataframe(score_df, use_container_width=True, hide_index=True)
+                    st.warning(
+                        "These are preliminary goal-based estimates derived from recent results, "
+                        "not true xG, bookmaker odds or validated betting recommendations. "
+                        "They do not yet account for injuries, lineups, opponent strength or competition context."
+                    )
+                except requests.HTTPError as exc:
+                    st.error(f"Team data request failed: {exc}. Check API plan limits and key permissions.")
+                except Exception as exc:
+                    st.error(f"Could not analyse this match: {exc}")
 
 with tab_method:
-    st.subheader("What this version does")
+    st.subheader("Current capabilities")
     st.markdown("""
-- Retrieves fixtures for a selected date from API-Football when a key is configured.
-- Calculates 1X2, Over/Under 2.5, BTTS and likely correct scores from supplied expected goals.
-- Keeps the API key out of source code when deployed with Streamlit Secrets.
+- Retrieves fixtures for a selected date from API-Football.
+- Retrieves up to five recent completed matches for each selected team.
+- Summarises recent wins, draws, losses, goals scored and goals conceded.
+- Produces preliminary 1X2, goal-total, BTTS and correct-score probabilities using a Poisson model.
+- Caches recent data temporarily to reduce repeated API calls.
 
-**Not implemented yet:** automatic team-form and venue-weighted strength estimation, odds comparison, corners/cards models, lineup and injury adjustments, daily ranked selections, persistent history, backtesting and scheduled automation.
+**Important model boundary:** the current expected-goal inputs are estimates derived from recent actual goals. They are not StatsBomb xG or provider-supplied xG. This first version does not yet adjust for opponent strength, venue-specific form, injuries, suspensions, confirmed lineups, odds or market movement.
 
-**Risk controls:** probabilities are estimates, not certainties. Do not treat a high model probability as a guaranteed bet. The model should be validated on historical out-of-sample data before being used for staking decisions.
+**Not implemented yet:** corners/cards models, bookmaker comparison, expected value, daily VIP ranking, persistent pick history, settlement audits, backtesting and scheduled reports.
+
+**Risk controls:** a probability is not a guarantee. The system must be tested on chronological out-of-sample data and calibrated before betting recommendations or staking decisions are enabled. If data is incomplete, do not treat the match as a qualified pick.
 """)
