@@ -597,6 +597,26 @@ with tab_vip:
     else:
         st.info("Load today's fixtures in the sidebar to populate this screening board.")
 
+    st.markdown("#### Required VIP report format")
+    st.caption("Every approved or fallback selection must use this full report structure. Unknown or unavailable evidence is explicitly labelled; model estimates are never presented as verified facts.")
+    report_template = [
+        {"Section": "Header", "Required fields": "Quantitative Evaluation & Market Selection; report date (DD/MM/YYYY); competitions screened; model methods actually used"},
+        {"Section": "Ranked pick", "Required fields": "Rank; match; competition; kick-off EAT; selected market; alternative market"},
+        {"Section": "Recent form", "Required fields": "Last 5–10 competitive matches; home/away splits; goals for/against; clean sheets; failed-to-score"},
+        {"Section": "H2H", "Required fields": "At least 5 relevant meetings where available; sample size and dates; otherwise state unavailable"},
+        {"Section": "Chance quality", "Required fields": "xG, xGA, non-penalty xG, expected threat, attack/defence ratings; clearly distinguish unavailable data from goal-based proxies"},
+        {"Section": "Context", "Required fields": "League position; competition; injuries; suspensions; probable/confirmed lineups; tactics; motivation; fatigue; rotation; first/second-half trends"},
+        {"Section": "Quantitative metrics", "Required fields": "Model/ensemble probability; confidence interval; fair odds; bookmaker odds from up to 3+ verified books; overround; normalized implied probability; EV/value; CLV where available"},
+        {"Section": "Risk", "Required fields": "Confidence tier; data reliability; model disagreement; correlation; main failure scenario; staking only after validation"},
+        {"Section": "Rejected fixtures", "Required fields": "Match; rejection reason such as missing evidence, contradictory form, lineup uncertainty, poor price or negative EV"},
+        {"Section": "7-day audit", "Required fields": "Settled picks; wins/losses/voids; hit rate; ROI/yield; closing-line value; Brier score; log loss; max drawdown; sample size"},
+    ]
+    st.dataframe(pd.DataFrame(report_template), use_container_width=True, hide_index=True)
+    st.markdown("#### Rejected fixtures and reasons")
+    st.info("The report must list notable rejected matches and the specific reason. This section remains empty until fixture research and market-price checks are connected; FIA must not invent rejection evidence.")
+    st.markdown("#### Weekly performance tracking — rolling 7 days")
+    st.write("Required weekly report: minimum and ideal targets are monitoring goals, not promised outcomes. Track settled sample size, wins, losses, voids, hit rate, net units, ROI/yield, CLV, Brier score, log loss and maximum drawdown. Do not claim a target was met without settled records.")
+    
     st.markdown("#### Markets to evaluate when data is connected")
     st.write(
         "Double chance (1X, X2, 12), 1X2, draw-no-bet, team over 0.5 goals, "
