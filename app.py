@@ -572,11 +572,28 @@ with tab_vip:
             coverage_rows,
             key=lambda row: row.get("Kick-off (EAT)", "")
         )[:7]
+        approved_rows = []
+        fallback_rows = []
         for rank, row in enumerate(candidate_rows, start=1):
             row["Daily rank"] = rank
-        st.dataframe(pd.DataFrame(candidate_rows), use_container_width=True, hide_index=True)
+            # No candidate is auto-approved until all mandatory research and price gates
+            # are implemented and verified. Keep the daily seven-slot board transparent.
+            row["Selection class"] = "FALLBACK — NOT VIP APPROVED"
+            row["Reason"] = "Mandatory research, verified odds and model validation are not yet complete"
+            fallback_rows.append(row)
+        st.markdown("**VIP Approved selections**")
+        if approved_rows:
+            st.dataframe(pd.DataFrame(approved_rows), use_container_width=True, hide_index=True)
+        else:
+            st.info("No fixtures currently meet the implemented VIP approval gates. This does not stop the fallback board from showing available candidates.")
+        st.markdown("**Fallback selections — ranked fixture candidates**")
+        if fallback_rows:
+            st.dataframe(pd.DataFrame(fallback_rows), use_container_width=True, hide_index=True)
+        else:
+            st.warning("No fixtures were returned by the connected provider for this date.")
         if len(candidate_rows) < 7:
-            st.caption(f"Only {len(candidate_rows)} fixtures were returned by the connected provider for this date; FIA cannot invent additional games.")
+            st.caption(f"Only {len(candidate_rows)} fixtures were returned by the connected provider for this date. FIA shows all available candidates and never invents fixtures.")
+        st.caption("Effective policy date: 03/12/2026. The board fills up to seven places when fixtures exist. Fallbacks are not approved bets and must not be described as ultra-safe.")
     else:
         st.info("Load today's fixtures in the sidebar to populate this screening board.")
 
