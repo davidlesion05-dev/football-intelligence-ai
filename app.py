@@ -5,6 +5,7 @@ import requests
 import streamlit as st
 import pandas as pd
 
+
 st.set_page_config(page_title="Football Intelligence AI", page_icon="⚽", layout="wide")
 
 API_URL = "https://v3.football.api-sports.io"
@@ -333,6 +334,72 @@ def estimate_goal_rates(home_form, away_form):
     return max(0.10, min(home_rate, 4.5)), max(0.10, min(away_rate, 4.5))
 
 
+def render_match_card(competition, country, kickoff, home, away, market, odds, status=""):
+    """Render a compact betting-pick card inspired by the user's reference screenshot."""
+    import html
+    values = [competition, country, kickoff, home, away, market, odds, status]
+    competition, country, kickoff, home, away, market, odds, status = [
+        html.escape(str(value or "")) for value in values
+    ]
+    status_html = f'<div class="fia-card-status">{status}</div>' if status else ""
+    card = f"""
+    <div class="fia-match-card">
+      <div class="fia-card-top">
+        <div><div class="fia-league">{competition}</div><div class="fia-country">{country}</div></div>
+        <div class="fia-kickoff">◷ &nbsp;{kickoff}</div>
+      </div>
+      <div class="fia-card-match">
+        <div class="fia-team">{home}</div>
+        <div class="fia-vs">– : –</div>
+        <div class="fia-team">{away}</div>
+        <div class="fia-odds"><strong>{odds}</strong><span>odds</span></div>
+      </div>
+      <div class="fia-market">{market}</div>
+      {status_html}
+    </div>
+    """
+    st.markdown(card, unsafe_allow_html=True)
+
+
+def inject_match_card_style():
+    st.markdown("""
+    <style>
+    .fia-match-card {
+      background: linear-gradient(145deg, #132747 0%, #10213e 100%);
+      border: 1px solid #314665;
+      border-radius: 22px;
+      padding: 22px 24px 18px;
+      margin: 12px 0 22px;
+      color: #f4f7ff;
+      box-shadow: 0 5px 18px rgba(0,0,0,.16);
+    }
+    .fia-card-top {display:flex; justify-content:space-between; align-items:center; gap:12px;
+      padding-bottom:16px; border-bottom:1px solid #344967;}
+    .fia-league {font-size:1.2rem; font-weight:700; color:#f5f7fc;}
+    .fia-country {font-size:.98rem; color:#b8c5d9; margin-top:2px;}
+    .fia-kickoff {font-size:1rem; color:#d5dfef; white-space:nowrap;}
+    .fia-card-match {display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) 116px;
+      align-items:center; gap:12px; padding:22px 0 14px;}
+    .fia-team {font-size:1.05rem; font-weight:650; text-align:center; overflow-wrap:anywhere;}
+    .fia-vs {font-size:1.25rem; font-weight:700; color:#dce6f5; white-space:nowrap;}
+    .fia-odds {background:#7899df; color:white; border-radius:16px; min-height:92px;
+      display:flex; flex-direction:column; justify-content:center; align-items:center;}
+    .fia-odds strong {font-size:1.55rem; line-height:1.3;}
+    .fia-odds span {font-size:.95rem; opacity:.95;}
+    .fia-market {text-align:center; font-size:1.12rem; font-weight:650; color:#f5f8ff;
+      background:rgba(28,65,106,.42); border-radius:10px; padding:12px 8px; margin-top:2px;}
+    .fia-card-status {text-align:center; font-size:.82rem; color:#c4d0e3; padding-top:10px;}
+    @media(max-width:640px) {
+      .fia-match-card {padding:16px 14px;}
+      .fia-card-match {grid-template-columns:1fr auto 1fr; gap:7px; padding:18px 0 12px;}
+      .fia-odds {grid-column:1 / -1; min-height:58px; margin:5px auto 0; width:125px;}
+      .fia-team {font-size:.92rem;}
+      .fia-vs {font-size:1rem;}
+    }
+    </style>
+    """, unsafe_allow_html=True)
+
+
 def get_ninjas_secret_key():
     try:
         return st.secrets.get("API_NINJAS_KEY", "")
@@ -590,8 +657,23 @@ with tab_vip:
         else:
             st.info("No fixtures currently meet the implemented VIP approval gates. This does not stop the fallback board from showing available candidates.")
         st.markdown("**Fallback selections — ranked fixture candidates**")
+        inject_match_card_style()
         if fallback_rows:
-            st.dataframe(pd.DataFrame(fallback_rows), use_container_width=True, hide_index=True)
+            for row in fallback_rows:
+                fixture = current_fixtures[row["Daily rank"] - 1]
+                teams = fixture.get("teams", {})
+                league = fixture.get("league", {})
+                kickoff = format_kickoff_eat(fixture.get("fixture", {}).get("date", ""))
+                render_match_card(
+                    league.get("name", "Competition"),
+                    league.get("country", ""),
+                    kickoff,
+                    teams.get("home", {}).get("name", "Home"),
+                    teams.get("away", {}).get("name", "Away"),
+                    row["Selected market"],
+                    "—",
+                    "FALLBACK — NOT VIP APPROVED • Market and odds require research"
+                )
         else:
             st.warning("No fixtures were returned by the connected provider for this date.")
         if len(candidate_rows) < 7:
@@ -668,7 +750,29 @@ with tab_report:
         {"Rank": 6, "Kick-off (EAT)": "23:00 (verify)", "Competition": "Spain — Copa del Rey, Round 2", "Match": "SD Amorebieta vs CA Osasuna", "Selected market": "CA Osasuna Double Chance (X2) & Under 4.5 Goals", "Reported probability": "80.4%", "Fair odds": "1.24", "Exact combo odds": "Not verified", "Reference price supplied": "1.46 — Osasuna straight win only"},
         {"Rank": 7, "Kick-off (EAT)": "23:00 (verify)", "Competition": "Spain — Copa del Rey, Round 2", "Match": "Real Jaén CF vs Valencia CF", "Selected market": "Valencia Double Chance (X2) & Over 1.5 Goals", "Reported probability": "79.8%", "Fair odds": "1.25", "Exact combo odds": "Not verified", "Reference price supplied": "1.42 — Valencia straight win only"},
     ]
-    st.dataframe(pd.DataFrame(imported_picks), use_container_width=True, hide_index=True)
+    inject_match_card_style()
+    country_map = {
+        "Netherlands — KNVB Beker, Round 2": ("KNVB Beker", "Netherlands"),
+        "Saudi Pro League, Matchday 14": ("Saudi Pro League", "Saudi Arabia"),
+        "Italy — Coppa Italia, Round of 16": ("Coppa Italia", "Italy"),
+        "Croatian Football League (HNL)": ("Croatian HNL", "Croatia"),
+        "England — Premier League, Matchweek 13": ("Premier League", "England"),
+        "Spain — Copa del Rey, Round 2": ("Copa del Rey", "Spain"),
+    }
+    for pick in imported_picks:
+        league, country = country_map.get(pick["Competition"], (pick["Competition"], ""))
+        kickoff = pick["Kick-off (EAT)"].split(" (")[0] + " EAT"
+        home, away = pick["Match"].split(" vs ", 1)
+        # Only show a price in the odds tile if the exact selected market has a verified price.
+        exact_odds = pick["Exact combo odds"]
+        odds_display = exact_odds if exact_odds not in {"Not verified", "Not supplied"} else "—"
+        render_match_card(
+            league, country, kickoff, home, away,
+            pick["Selected market"], odds_display,
+            f'Rank #{pick["Rank"]} • Reported probability: {pick["Reported probability"]} • Fair odds: {pick["Fair odds"]} • Exact combined-market price: {exact_odds}'
+        )
+    with st.expander("View all imported pricing details"):
+        st.dataframe(pd.DataFrame(imported_picks), use_container_width=True, hide_index=True)
     st.caption("Critical pricing check: a straight-win price is not the price for a combined market such as 1X & Over 1.5. FIA therefore does not calculate or display EV for these combinations until the exact same market is priced.")
     imported_details = [
         ("1. Ajax vs FC Den Bosch", "Ajax unbeaten in 9 (as supplied); claimed 4 consecutive home wins and 4 home clean sheets; Den Bosch reportedly conceded 2.2 per match in its last 5. Claimed H2H: Ajax 18W-1D-0L at home. Claimed model: 88.6% for 1X & Over 1.5; main risk: cup rotation and a low-scoring 1–0 win."),
