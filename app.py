@@ -52,11 +52,15 @@ def load_recent_matches(api_key: str, team_id: int):
     # Retrieve a rolling 120-day window, then select the latest completed matches locally.
     today_eat = datetime.now(EAT).date()
     from_date = today_eat - timedelta(days=120)
+    # API-Football requires a season parameter for team fixture queries.
+    # Use the conventional July-to-June season start year.
+    season = today_eat.year if today_eat.month >= 7 else today_eat.year - 1
     matches = api_get(
         api_key,
         "fixtures",
         {
             "team": team_id,
+            "season": season,
             "from": from_date.isoformat(),
             "to": today_eat.isoformat(),
             "timezone": TIMEZONE,
