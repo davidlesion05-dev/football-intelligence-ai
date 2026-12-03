@@ -660,7 +660,13 @@ with tab_vip:
         inject_match_card_style()
         if fallback_rows:
             for row in fallback_rows:
-                fixture = current_fixtures[row["Daily rank"] - 1]
+                fixture = next(
+                    (
+                        item for item in current_fixtures
+                        if f'{item.get("teams", {}).get("home", {}).get("name", "Home")} vs {item.get("teams", {}).get("away", {}).get("name", "Away")}' == row["Fixture"]
+                    ),
+                    {}
+                )
                 teams = fixture.get("teams", {})
                 league = fixture.get("league", {})
                 kickoff = format_kickoff_eat(fixture.get("fixture", {}).get("date", ""))
