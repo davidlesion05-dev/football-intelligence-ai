@@ -531,10 +531,10 @@ with tab_vip:
     st.subheader("Daily VIP screening")
     report_date = st.session_state.fia_fixture_date or datetime.now(EAT).date()
     st.caption(f"Daily screening date: {report_date.strftime('%A, %d %B %Y')} • Africa/Dar_es_Salaam (EAT)")
-    st.metric("Approved VIP selections", "0 / 7")
-    st.warning(
-        "NO BET — no fixture can currently pass FIA's full VIP approval rules. "
-        "The seven-selection limit is a ceiling, never a target."
+    st.metric("Daily candidate games", f"{min(7, len(st.session_state.fia_fixtures))} / 7")
+    st.info(
+        "FIA displays up to seven daily candidate games, ranked by kick-off time when full "
+        "research is unavailable. Candidate status is not the same as an approved or validated bet."
     )
     st.markdown("#### Approval gates")
     gate_rows = [
@@ -565,9 +565,18 @@ with tab_vip:
                 "Kick-off (EAT)": format_kickoff_eat(fixture.get("date", "")),
                 "Competition": league.get("name", "Unknown"),
                 "Fixture": f"{teams.get('home', {}).get('name', 'Home')} vs {teams.get('away', {}).get('name', 'Away')}",
-                "VIP decision": "NOT APPROVED — evidence/odds gates incomplete",
+                "Screening status": "PROVISIONAL — research and price verification incomplete",
+                "Confidence": "Unrated — insufficient validated evidence",
             })
-        st.dataframe(pd.DataFrame(coverage_rows), use_container_width=True, hide_index=True)
+        candidate_rows = sorted(
+            coverage_rows,
+            key=lambda row: row.get("Kick-off (EAT)", "")
+        )[:7]
+        for rank, row in enumerate(candidate_rows, start=1):
+            row["Daily rank"] = rank
+        st.dataframe(pd.DataFrame(candidate_rows), use_container_width=True, hide_index=True)
+        if len(candidate_rows) < 7:
+            st.caption(f"Only {len(candidate_rows)} fixtures were returned by the connected provider for this date; FIA cannot invent additional games.")
     else:
         st.info("Load today's fixtures in the sidebar to populate this screening board.")
 
@@ -575,7 +584,7 @@ with tab_vip:
     st.write(
         "Double chance (1X, X2, 12), 1X2, draw-no-bet, team over 0.5 goals, "
         "Under 4.5, Over 1.5, team Under 2.5 and clean-sheet markets. "
-        "A market is not approved merely because its model probability is high."
+        "Markets are listed for evaluation; no unverified market price or probability is represented as confirmed."
     )
     st.markdown("#### Model and risk-control roadmap")
     st.write(
@@ -594,10 +603,10 @@ with tab_vip:
         "durable pick records and settlement data; they are not currently being tracked."
     )
     st.caption(
-        "FIA will approve fewer than seven selections, including zero, whenever evidence "
-        "or positive expected value is missing. No accumulator is forced. Confidence labels "
-        "must be calibrated against historical out-of-sample results before being presented "
-        "as validated."
+        "FIA's daily board shows up to seven fixture candidates and does not display a NO BET "
+        "banner. When research or odds are missing, candidates remain marked provisional or "
+        "unrated; they must not be described as ultra-safe, value-qualified or validated picks. "
+        "If the provider returns fewer than seven fixtures, FIA displays only those available."
     )
 
 
@@ -616,7 +625,7 @@ with tab_method:
 
 **Important model boundary:** the current expected-goal inputs are estimates derived from recent actual goals. They are not StatsBomb xG or provider-supplied xG. This first version does not yet adjust for opponent strength, venue-specific form, injuries, suspensions, confirmed lineups, odds or market movement.
 
-**Not implemented yet:** verified xG/xGA, non-penalty xG, expected threat, venue-adjusted opponent strength, H2H research, injury/lineup verification, Elo, bivariate Poisson, Dixon–Coles, Negative Binomial, Bayesian/logistic/Monte Carlo ensemble, corners/cards models, bookmaker comparison, expected value, probability calibration, daily VIP ranking, persistent pick history, settlement audits, backtesting and scheduled reports. The Daily VIP tab enforces a visible NO BET status until the required evidence and verified odds are available. The 09:00 EAT report and 05:00 EAT audit are policy targets only; automated jobs are not active yet.
+**Not implemented yet:** verified xG/xGA, non-penalty xG, expected threat, venue-adjusted opponent strength, H2H research, injury/lineup verification, Elo, bivariate Poisson, Dixon–Coles, Negative Binomial, Bayesian/logistic/Monte Carlo ensemble, corners/cards models, bookmaker comparison, expected value, probability calibration, daily VIP ranking, persistent pick history, settlement audits, backtesting and scheduled reports. The Daily VIP tab displays up to seven fixture candidates; incomplete candidates are labelled provisional or unrated rather than being presented as validated bets. The 09:00 EAT report and 05:00 EAT audit are policy targets only; automated jobs are not active yet.
 
 **Risk controls:** a probability is not a guarantee. The system must be tested on chronological out-of-sample data and calibrated before betting recommendations or staking decisions are enabled. If data is incomplete, do not treat the match as a qualified pick.
 """)
