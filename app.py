@@ -116,6 +116,8 @@ def analyse(home_xg: float, away_xg: float):
 
 def team_form(matches, team_id: int):
     scored, conceded, wins, draws, losses = [], [], 0, 0, 0
+    home_scored, home_conceded, away_scored, away_conceded = [], [], [], []
+    clean_sheets = failed_to_score = 0
     rows = []
     for item in matches:
         teams = item.get("teams", {})
@@ -125,8 +127,17 @@ def team_form(matches, team_id: int):
         ga = goals.get("away") if is_home else goals.get("home")
         if gf is None or ga is None:
             continue
-        scored.append(float(gf))
-        conceded.append(float(ga))
+        gf, ga = float(gf), float(ga)
+        scored.append(gf)
+        conceded.append(ga)
+        if is_home:
+            home_scored.append(gf)
+            home_conceded.append(ga)
+        else:
+            away_scored.append(gf)
+            away_conceded.append(ga)
+        clean_sheets += int(ga == 0)
+        failed_to_score += int(gf == 0)
         if gf > ga:
             outcome = "W"
             wins += 1
@@ -138,19 +149,26 @@ def team_form(matches, team_id: int):
             losses += 1
         opponent = teams.get("away" if is_home else "home", {}).get("name", "Opponent")
         rows.append({
-            "Date": item.get("fixture", {}).get("date", "")[:10],
+            "Date": format_kickoff_eat(item.get("fixture", {}).get("date", "")),
             "Opponent": opponent,
             "Venue": "Home" if is_home else "Away",
-            "Score": f"{goals.get('home')}-{goals.get('away')}",
+            "Score": f"{int(goals.get('home'))}-{int(goals.get('away'))}",
             "Result": outcome,
         })
     if not scored:
         raise ValueError("No completed matches with score data were returned for this team.")
+    mean = lambda values: sum(values) / len(values) if values else None
     return {
         "played": len(scored),
-        "gf": sum(scored) / len(scored),
-        "ga": sum(conceded) / len(conceded),
+        "gf": mean(scored),
+        "ga": mean(conceded),
         "record": f"{wins}W {draws}D {losses}L",
+        "clean_sheet_rate": clean_sheets / len(scored),
+        "failed_to_score_rate": failed_to_score / len(scored),
+        "home_gf": mean(home_scored),
+        "home_ga": mean(home_conceded),
+        "away_gf": mean(away_scored),
+        "away_ga": mean(away_conceded),
         "rows": rows,
     }
 
@@ -294,6 +312,9 @@ with tab_model:
                         st.metric("Recent record", home_stats["record"])
                         st.metric("Goals scored / match", f"{home_stats['gf']:.2f}")
                         st.metric("Goals conceded / match", f"{home_stats['ga']:.2f}")
+                        st.metric("Clean-sheet rate", f"{home_stats['clean_sheet_rate']:.0%}")
+                        st.metric("Failed-to-score rate", f"{home_stats['failed_to_score_rate']:.0%}")
+                        st.caption(f"Home GF/GA: {home_stats['home_gf'] if home_stats['home_gf'] is not None else 'n/a'} / {home_stats['home_ga'] if home_stats['home_ga'] is not None else 'n/a'} • Away GF/GA: {home_stats['away_gf'] if home_stats['away_gf'] is not None else 'n/a'} / {home_stats['away_ga'] if home_stats['away_ga'] is not None else 'n/a'}")
                         st.metric("Estimated goals", f"{home_rate:.2f}")
                         st.dataframe(pd.DataFrame(home_stats["rows"]), use_container_width=True, hide_index=True)
                     with c2:
@@ -301,6 +322,9 @@ with tab_model:
                         st.metric("Recent record", away_stats["record"])
                         st.metric("Goals scored / match", f"{away_stats['gf']:.2f}")
                         st.metric("Goals conceded / match", f"{away_stats['ga']:.2f}")
+                        st.metric("Clean-sheet rate", f"{away_stats['clean_sheet_rate']:.0%}")
+                        st.metric("Failed-to-score rate", f"{away_stats['failed_to_score_rate']:.0%}")
+                        st.caption(f"Home GF/GA: {away_stats['home_gf'] if away_stats['home_gf'] is not None else 'n/a'} / {away_stats['home_ga'] if away_stats['home_ga'] is not None else 'n/a'} • Away GF/GA: {away_stats['away_gf'] if away_stats['away_gf'] is not None else 'n/a'} / {away_stats['away_ga'] if away_stats['away_ga'] is not None else 'n/a'}")
                         st.metric("Estimated goals", f"{away_rate:.2f}")
                         st.dataframe(pd.DataFrame(away_stats["rows"]), use_container_width=True, hide_index=True)
 
