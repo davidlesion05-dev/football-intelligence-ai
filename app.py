@@ -81,18 +81,55 @@ def load_recent_matches(api_key: str, team_id: int):
 
 
 API_NINJAS_URL = "https://api.api-ninjas.com/v1/soccermatches"
+API_NINJAS_CLUBS_URL = "https://api.api-ninjas.com/v1/soccerclubs"
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_ninjas_recent_matches(api_key: str, team_name: str):
-    """Load current-season results from API Ninjas using the provider's team name lookup."""
+    """Load current-season results; resolve provider team IDs when name lookup is rejected."""
+    headers = {"X-Api-Key": api_key}
     response = requests.get(
         API_NINJAS_URL,
-        headers={"X-Api-Key": api_key},
+        headers=headers,
         params={"team": team_name},
         timeout=25,
     )
-    response.raise_for_status()
+
+    # Some provider records use a different canonical name or team ID (notably
+    # national and women's teams). Try resolving the name through the clubs endpoint.
+    if response.status_code == 400:
+        clubs_response = requests.get(
+            API_NINJAS_CLUBS_URL,
+            headers=headers,
+            params={"team": team_name},
+            timeout=25,
+        )
+        if clubs_response.ok:
+            clubs = clubs_response.json()
+            if isinstance(clubs, dict):
+                clubs = [clubs]
+            if isinstance(clubs, list):
+                wanted = " ".join(team_name.casefold().split())
+                for club in clubs:
+                    if not isinstance(club, dict):
+                        continue
+                    candidate = " ".join(str(club.get("name", "")).casefold().split())
+                    if candidate == wanted and club.get("team_id"):
+                        response = requests.get(
+                            API_NINJAS_URL,
+                            headers=headers,
+                            params={"team": club["team_id"]},
+                            timeout=25,
+                        )
+                        break
+
+    if not response.ok:
+        detail = response.text[:500].strip()
+        raise RuntimeError(
+            f"API Ninjas rejected team '{team_name}' (HTTP {response.status_code}). "
+            f"Provider message: {detail or 'No error details returned.'} "
+            "The team may be unsupported or may need a provider team ID."
+        )
     payload = response.json()
     if isinstance(payload, dict) and payload.get("error"):
         raise RuntimeError(str(payload["error"]))
@@ -479,7 +516,9 @@ with tab_model:
                         "They do not yet account for injuries, lineups, opponent strength or competition context."
                     )
                 except requests.HTTPError as exc:
-                    st.error(f"Team data request failed: {exc}. Check API plan limits and key permissions.")
+                    response = getattr(exc, "response", None)
+                    detail = response.text[:500].strip() if response is not None else str(exc)
+                    st.error(f"Team data request failed: {detail or str(exc)}")
                 except Exception as exc:
                     error_text = str(exc)
                     if "no completed current-season matches matching" in error_text:
