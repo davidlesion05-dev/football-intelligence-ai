@@ -565,7 +565,10 @@ with tab_vip:
                 "Kick-off (EAT)": format_kickoff_eat(fixture.get("date", "")),
                 "Competition": league.get("name", "Unknown"),
                 "Fixture": f"{teams.get('home', {}).get('name', 'Home')} vs {teams.get('away', {}).get('name', 'Away')}",
-                "Screening status": "PROVISIONAL — research and price verification incomplete",
+                "Selected market": "Pending research",
+                "Market odds": "Not verified",
+                "Estimated probability": "Not calculated",
+                "Screening status": "FALLBACK — research and price verification incomplete",
                 "Confidence": "Unrated — insufficient validated evidence",
             })
         candidate_rows = sorted(
