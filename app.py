@@ -381,8 +381,8 @@ with st.sidebar:
     st.divider()
     st.caption("Keep your API key private. Never commit it to GitHub.")
 
-tab_fixtures, tab_model, tab_method = st.tabs(
-    ["Fixtures", "Match intelligence", "Method & limitations"]
+tab_fixtures, tab_model, tab_vip, tab_method = st.tabs(
+    ["Fixtures", "Match intelligence", "Daily VIP", "Method & limitations"]
 )
 
 if "fia_fixtures" not in st.session_state:
@@ -527,6 +527,80 @@ with tab_model:
                     else:
                         st.error(f"Could not analyse this match: {exc}")
 
+with tab_vip:
+    st.subheader("Daily VIP screening")
+    report_date = st.session_state.fia_fixture_date or datetime.now(EAT).date()
+    st.caption(f"Daily screening date: {report_date.strftime('%A, %d %B %Y')} • Africa/Dar_es_Salaam (EAT)")
+    st.metric("Approved VIP selections", "0 / 7")
+    st.warning(
+        "NO BET — no fixture can currently pass FIA's full VIP approval rules. "
+        "The seven-selection limit is a ceiling, never a target."
+    )
+    st.markdown("#### Approval gates")
+    gate_rows = [
+        {"Required evidence": "At least 5–10 recent competitive matches per team", "Current FIA status": "Partial — recent results only, subject to provider coverage"},
+        {"Required evidence": "Home/away splits, goals, clean sheets and failed-to-score", "Current FIA status": "Partial — calculated from available API Ninjas results"},
+        {"Required evidence": "At least 5 relevant H2H matches where available", "Current FIA status": "Not connected"},
+        {"Required evidence": "Verified xG, xGA, non-penalty xG and expected threat", "Current FIA status": "Not connected — current goal rates are not xG"},
+        {"Required evidence": "League position, opponent-adjusted strength and Elo", "Current FIA status": "Not connected"},
+        {"Required evidence": "Injuries, suspensions and probable/confirmed lineups", "Current FIA status": "Not connected"},
+        {"Required evidence": "Tactics, motivation, fatigue, rotation and schedule congestion", "Current FIA status": "Not verified"},
+        {"Required evidence": "First-half and second-half performance", "Current FIA status": "Not connected"},
+        {"Required evidence": "Three verified bookmaker prices for identical markets", "Current FIA status": "Not connected"},
+        {"Required evidence": "Overround, fair odds, EV, value and closing-line value", "Current FIA status": "Blocked until verified odds are available"},
+        {"Required evidence": "Backtesting, walk-forward validation and calibration", "Current FIA status": "Not implemented"},
+        {"Required evidence": "Brier score, log loss, drawdown and probability of ruin", "Current FIA status": "Not implemented — requires settled pick history and staking assumptions"},
+    ]
+    st.dataframe(pd.DataFrame(gate_rows), use_container_width=True, hide_index=True)
+
+    st.markdown("#### Today's fixture coverage")
+    current_fixtures = st.session_state.fia_fixtures
+    if current_fixtures:
+        coverage_rows = []
+        for item in current_fixtures:
+            teams = item.get("teams", {})
+            league = item.get("league", {})
+            fixture = item.get("fixture", {})
+            coverage_rows.append({
+                "Kick-off (EAT)": format_kickoff_eat(fixture.get("date", "")),
+                "Competition": league.get("name", "Unknown"),
+                "Fixture": f"{teams.get('home', {}).get('name', 'Home')} vs {teams.get('away', {}).get('name', 'Away')}",
+                "VIP decision": "NOT APPROVED — evidence/odds gates incomplete",
+            })
+        st.dataframe(pd.DataFrame(coverage_rows), use_container_width=True, hide_index=True)
+    else:
+        st.info("Load today's fixtures in the sidebar to populate this screening board.")
+
+    st.markdown("#### Markets to evaluate when data is connected")
+    st.write(
+        "Double chance (1X, X2, 12), 1X2, draw-no-bet, team over 0.5 goals, "
+        "Under 4.5, Over 1.5, team Under 2.5 and clean-sheet markets. "
+        "A market is not approved merely because its model probability is high."
+    )
+    st.markdown("#### Model and risk-control roadmap")
+    st.write(
+        "Weighted/exponential form, attack and defence ratings, Elo, Poisson, "
+        "bivariate Poisson, Dixon–Coles, Negative Binomial, Bayesian updating, "
+        "logistic regression, Monte Carlo, opponent adjustment, model disagreement, "
+        "correlation control and fractional Kelly are not yet implemented as a validated ensemble. "
+        "No staking instruction or probability-of-ruin estimate will be issued without a validated "
+        "model, verified odds, bankroll assumptions and settled historical records."
+    )
+    st.markdown("#### Reporting and performance audit")
+    st.write(
+        "Policy targets: publish the daily report at 09:00 EAT and audit the previous day's "
+        "selections at 05:00 EAT. These are not yet automated jobs. Seven-day hit rate, "
+        "yield, ROI, closing-line value, Brier score, log loss and maximum drawdown require "
+        "durable pick records and settlement data; they are not currently being tracked."
+    )
+    st.caption(
+        "FIA will approve fewer than seven selections, including zero, whenever evidence "
+        "or positive expected value is missing. No accumulator is forced. Confidence labels "
+        "must be calibrated against historical out-of-sample results before being presented "
+        "as validated."
+    )
+
+
 with tab_method:
     st.subheader("Current capabilities")
     st.markdown("""
@@ -542,7 +616,7 @@ with tab_method:
 
 **Important model boundary:** the current expected-goal inputs are estimates derived from recent actual goals. They are not StatsBomb xG or provider-supplied xG. This first version does not yet adjust for opponent strength, venue-specific form, injuries, suspensions, confirmed lineups, odds or market movement.
 
-**Not implemented yet:** verified xG/xGA, venue-specific split models, H2H research, injury/lineup verification, Elo and advanced goal models, corners/cards models, bookmaker comparison, expected value, daily VIP ranking, persistent pick history, settlement audits, backtesting and scheduled reports. The 09:00 EAT report and 05:00 EAT audit are policy targets only; automated jobs are not active yet.
+**Not implemented yet:** verified xG/xGA, non-penalty xG, expected threat, venue-adjusted opponent strength, H2H research, injury/lineup verification, Elo, bivariate Poisson, Dixon–Coles, Negative Binomial, Bayesian/logistic/Monte Carlo ensemble, corners/cards models, bookmaker comparison, expected value, probability calibration, daily VIP ranking, persistent pick history, settlement audits, backtesting and scheduled reports. The Daily VIP tab enforces a visible NO BET status until the required evidence and verified odds are available. The 09:00 EAT report and 05:00 EAT audit are policy targets only; automated jobs are not active yet.
 
 **Risk controls:** a probability is not a guarantee. The system must be tested on chronological out-of-sample data and calibrated before betting recommendations or staking decisions are enabled. If data is incomplete, do not treat the match as a qualified pick.
 """)
