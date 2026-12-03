@@ -381,8 +381,8 @@ with st.sidebar:
     st.divider()
     st.caption("Keep your API key private. Never commit it to GitHub.")
 
-tab_fixtures, tab_model, tab_vip, tab_method = st.tabs(
-    ["Fixtures", "Match intelligence", "Daily VIP", "Method & limitations"]
+tab_fixtures, tab_model, tab_vip, tab_report, tab_method = st.tabs(
+    ["Fixtures", "Match intelligence", "Daily VIP", "Imported VIP report", "Method & limitations"]
 )
 
 if "fia_fixtures" not in st.session_state:
@@ -647,6 +647,59 @@ with tab_vip:
         "banner. When research or odds are missing, candidates remain marked provisional or "
         "unrated; they must not be described as ultra-safe, value-qualified or validated picks. "
         "If the provider returns fewer than seven fixtures, FIA displays only those available."
+    )
+
+
+with tab_report:
+    st.subheader("Quantitative Evaluation & Market Selection")
+    st.caption("Imported report date: 03/12/2026 • All analysis below was supplied by the user and has not been independently verified by FIA.")
+    st.warning(
+        "Evidence-integrity notice: this is an imported historical report, not a live verified recommendation. "
+        "The listed model methods, form records, team news, probabilities, bookmaker prices and weekly results "
+        "have not been reproduced or audited by the current FIA code."
+    )
+    st.markdown("### Approved VIP selections — imported claims")
+    imported_picks = [
+        {"Rank": 1, "Kick-off (EAT)": "22:00 (verify; fixture source previously indicated 23:00)", "Competition": "Netherlands — KNVB Beker, Round 2", "Match": "Ajax vs FC Den Bosch", "Selected market": "Ajax Double Chance (1X) & Over 1.5 Goals", "Reported probability": "88.6%", "Fair odds": "1.13", "Exact combo odds": "Not verified", "Reference price supplied": "1.10 — Ajax straight win only"},
+        {"Rank": 2, "Kick-off (EAT)": "20:30 (verify)", "Competition": "Saudi Pro League, Matchday 14", "Match": "Al-Hilal vs Al Diriyah", "Selected market": "Al-Hilal Double Chance (1X) & Over 1.5 Goals", "Reported probability": "85.4%", "Fair odds": "1.17", "Exact combo odds": "Not supplied", "Reference price supplied": "Not supplied"},
+        {"Rank": 3, "Kick-off (EAT)": "23:00 (verify)", "Competition": "Italy — Coppa Italia, Round of 16", "Match": "Juventus vs Sassuolo", "Selected market": "Juventus Double Chance (1X) & Under 4.5 Goals", "Reported probability": "84.8%", "Fair odds": "1.18", "Exact combo odds": "Not verified", "Reference price supplied": "1.29–1.33 — Juventus straight win only"},
+        {"Rank": 4, "Kick-off (EAT)": "20:00 (verify)", "Competition": "Croatian Football League (HNL)", "Match": "HNK Rijeka vs GNK Dinamo Zagreb", "Selected market": "GNK Dinamo Zagreb Double Chance (X2) & Under 4.5 Goals", "Reported probability": "82.5%", "Fair odds": "1.21", "Exact combo odds": "Not supplied", "Reference price supplied": "Not supplied"},
+        {"Rank": 5, "Kick-off (EAT)": "23:00 (verify)", "Competition": "England — Premier League, Matchweek 13", "Match": "Tottenham Hotspur vs Fulham", "Selected market": "Tottenham Double Chance (1X) & Under 4.5 Goals", "Reported probability": "81.6%", "Fair odds": "1.23", "Exact combo odds": "Not verified", "Reference price supplied": "1.77–1.81 — Tottenham straight win only"},
+        {"Rank": 6, "Kick-off (EAT)": "23:00 (verify)", "Competition": "Spain — Copa del Rey, Round 2", "Match": "SD Amorebieta vs CA Osasuna", "Selected market": "CA Osasuna Double Chance (X2) & Under 4.5 Goals", "Reported probability": "80.4%", "Fair odds": "1.24", "Exact combo odds": "Not verified", "Reference price supplied": "1.46 — Osasuna straight win only"},
+        {"Rank": 7, "Kick-off (EAT)": "23:00 (verify)", "Competition": "Spain — Copa del Rey, Round 2", "Match": "Real Jaén CF vs Valencia CF", "Selected market": "Valencia Double Chance (X2) & Over 1.5 Goals", "Reported probability": "79.8%", "Fair odds": "1.25", "Exact combo odds": "Not verified", "Reference price supplied": "1.42 — Valencia straight win only"},
+    ]
+    st.dataframe(pd.DataFrame(imported_picks), use_container_width=True, hide_index=True)
+    st.caption("Critical pricing check: a straight-win price is not the price for a combined market such as 1X & Over 1.5. FIA therefore does not calculate or display EV for these combinations until the exact same market is priced.")
+    imported_details = [
+        ("1. Ajax vs FC Den Bosch", "Ajax unbeaten in 9 (as supplied); claimed 4 consecutive home wins and 4 home clean sheets; Den Bosch reportedly conceded 2.2 per match in its last 5. Claimed H2H: Ajax 18W-1D-0L at home. Claimed model: 88.6% for 1X & Over 1.5; main risk: cup rotation and a low-scoring 1–0 win."),
+        ("2. Al-Hilal vs Al Diriyah", "Report describes Al-Hilal as league leaders and strong at home; Al Diriyah reportedly won 1 of its last 5. H2H sample described as limited. Claimed model: 85.4% for 1X & Over 1.5; main risk: away defensive block producing a 1–0 result."),
+        ("3. Juventus vs Sassuolo", "Report states Juventus had lost 0–3 to Como, while Sassuolo were on a five-match losing run and scoreless in three. Claimed H2H: Juventus 17W-4D-5L overall. Claimed model: 84.8% for 1X & Under 4.5; main risk: Sassuolo scoring and an unusually high-scoring cup tie."),
+        ("4. HNK Rijeka vs Dinamo Zagreb", "Report gives recent form Rijeka LWLDL and Dinamo WLWWW; projected goals were 1.2 and 1.6 respectively (these are reported estimates, not verified provider xG). Claimed model: 82.5% for X2 & Under 4.5; main risk: home upset or high-scoring derby."),
+        ("5. Tottenham vs Fulham", "Report states Tottenham had won 5 of 6 league matches and Fulham were winless in 5; it also notes Fulham's claimed unbeaten run in the last 5 league H2Hs. Claimed model: 81.6% for 1X & Under 4.5; main risk: Fulham upset or an open high-scoring match."),
+        ("6. Amorebieta vs Osasuna", "Report gives Amorebieta form W-D-L-L-W and Osasuna recent cup win 6–0; it states limited H2H evidence and expects cup rotation. Claimed model: 80.4% for X2 & Under 4.5; main risk: lower-division home upset or cup variance."),
+        ("7. Real Jaén vs Valencia", "Report states Valencia were unbeaten in their last 5 away matches and Real Jaén had conceded in 7 straight. No recent H2H was reported. Claimed model: 79.8% for X2 & Over 1.5; main risk: low-scoring cup tie or home upset."),
+    ]
+    st.markdown("### Match-by-match notes")
+    for heading, detail in imported_details:
+        with st.expander(heading):
+            st.write(detail)
+    st.markdown("### Notable rejections — imported")
+    st.write("- FC Emmen vs FC Utrecht: rejected in the supplied report for defensive volatility and possible Utrecht rotation.")
+    st.write("- Real Ávila vs Getafe and Atlético Paso vs Sevilla: rejected in the supplied report due to cup variance and incomplete xG/lineup evidence.")
+    st.markdown("### Weekly performance tracking — imported claims")
+    w1, w2, w3 = st.columns(3)
+    w1.metric("Reported record", "14W – 0D – 0L")
+    w2.metric("Reported win rate", "100.0%")
+    w3.metric("Reported Brier / Log Loss", "0.022 / 0.153")
+    st.error("These weekly figures are user-supplied claims only. FIA has no settled-pick ledger or underlying prediction records to validate them. Do not treat this as audited performance.")
+    st.markdown("### Validation required before treating these as VIP-approved")
+    st.markdown(
+        "- Verify every fixture, competition and kick-off time in EAT against the live fixture provider.\n"
+        "- Retrieve the exact combined-market price for each selected market; straight-win odds cannot be substituted.\n"
+        "- Independently verify recent form, H2H, injuries, suspensions, lineups and xG/xGA.\n"
+        "- Reproduce model probabilities from stored inputs and a documented, backtested model.\n"
+        "- Recalculate fair odds and EV using the exact same market and verified price.\n"
+        "- Reconcile the 14–0–0 record, Brier score and log loss against dated picks and settled outcomes."
     )
 
 
