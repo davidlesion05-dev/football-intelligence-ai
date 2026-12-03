@@ -370,7 +370,13 @@ with tab_model:
                 except requests.HTTPError as exc:
                     st.error(f"Team data request failed: {exc}. Check API plan limits and key permissions.")
                 except Exception as exc:
-                    st.error(f"Could not analyse this match: {exc}")
+                    error_text = str(exc)
+                    if "Free plans do not have access to this season" in error_text:
+                        st.error("Your API-Football Free plan does not provide the recent-match history needed for this 2026 fixture.")
+                        st.warning("FIA has not generated a prediction. The provider only allows seasons 2022–2024 on your current plan, which is too old to represent current team form.")
+                        st.info("To enable current-form analysis, upgrade API-Football to a plan that includes the current season, or connect a different data provider with current historical fixtures. Do not use 2024 results as a substitute for 2026 form.")
+                    else:
+                        st.error(f"Could not analyse this match: {exc}")
 
 with tab_method:
     st.subheader("Current capabilities")
