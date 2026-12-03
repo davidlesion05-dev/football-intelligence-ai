@@ -1,5 +1,6 @@
 import math
-from datetime import date
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 import requests
 import streamlit as st
 import pandas as pd
@@ -8,6 +9,7 @@ st.set_page_config(page_title="Football Intelligence AI", page_icon="⚽", layou
 
 API_URL = "https://v3.football.api-sports.io"
 TIMEZONE = "Africa/Dar_es_Salaam"
+EAT = ZoneInfo(TIMEZONE)
 COMPLETED_STATUSES = {"FT", "AET", "PEN"}
 
 
@@ -34,6 +36,16 @@ def load_fixtures(api_key: str, match_date: date):
     )
 
 
+def format_kickoff_eat(value: str):
+    """Convert an API ISO timestamp to the official EAT timezone."""
+    if not value:
+        return "Time unavailable"
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=ZoneInfo("UTC"))
+    return parsed.astimezone(EAT).strftime("%d %b %Y, %H:%M EAT")
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_recent_matches(api_key: str, team_id: int):
     # Fetch a small recent sample to limit API usage. Only completed matches are used.
@@ -52,7 +64,7 @@ def load_recent_matches(api_key: str, team_id: int):
         key=lambda item: item.get("fixture", {}).get("timestamp", 0),
         reverse=True,
     )
-    return completed[:5]
+    return completed[:10]
 
 
 def poisson_probs(lam: float, max_goals: int = 10):
@@ -170,6 +182,10 @@ st.title("⚽ Football Intelligence AI")
 st.caption("Evidence-led football analytics • Transparent estimates, not guarantees")
 
 with st.sidebar:
+    now_eat = datetime.now(EAT)
+    st.header("FIA clock — EAT")
+    st.caption(now_eat.strftime("%A, %d %B %Y • %H:%M:%S EAT"))
+    st.divider()
     st.header("Data connection")
     secret_key = get_secret_key()
     api_key = st.text_input(
@@ -178,7 +194,14 @@ with st.sidebar:
         type="password",
         help="For deployment, store this as API_FOOTBALL_KEY in Streamlit Secrets.",
     )
-    selected_date = st.date_input("Fixture date", value=date.today())
+    date_mode = st.radio("Fixture date", ["Today", "Tomorrow", "Choose date"], index=0)
+    if date_mode == "Today":
+        selected_date = now_eat.date()
+    elif date_mode == "Tomorrow":
+        selected_date = now_eat.date() + timedelta(days=1)
+    else:
+        selected_date = st.date_input("Select fixture date", value=now_eat.date())
+    st.caption(f"Selected date: {selected_date.strftime('%A, %d %B %Y')} (EAT)")
     fetch = st.button("Load fixtures", type="primary", use_container_width=True)
     st.divider()
     st.caption("Keep your API key private. Never commit it to GitHub.")
@@ -209,7 +232,7 @@ with tab_fixtures:
     st.subheader("Worldwide fixtures")
     fixtures = st.session_state.fia_fixtures
     if st.session_state.fia_fixture_date:
-        st.caption(f"Showing provider coverage for {st.session_state.fia_fixture_date.isoformat()}")
+        st.caption(f"Showing provider coverage for {st.session_state.fia_fixture_date.strftime('%A, %d %B %Y')} (EAT)")
     if fixtures:
         rows = []
         for item in fixtures:
@@ -218,7 +241,7 @@ with tab_fixtures:
             fixture = item.get("fixture", {})
             status = fixture.get("status", {})
             rows.append({
-                "Kick-off": fixture.get("date", ""),
+                "Date & kick-off (EAT)": format_kickoff_eat(fixture.get("date", "")),
                 "League": league.get("name", ""),
                 "Home": teams.get("home", {}).get("name", ""),
                 "Away": teams.get("away", {}).get("name", ""),
@@ -264,7 +287,7 @@ with tab_model:
                         home_rate, away_rate = estimate_goal_rates(home_stats, away_stats)
                         model = analyse(home_rate, away_rate)
                     st.markdown(f"### {home_team.get('name')} vs {away_team.get('name')}")
-                    st.caption("Recent form sample: up to five completed matches per team.")
+                    st.caption("Recent form sample: up to ten completed competitive matches per team, subject to provider coverage.")
                     c1, c2 = st.columns(2)
                     with c1:
                         st.markdown(f"**{home_team.get('name')}**")
@@ -316,14 +339,16 @@ with tab_method:
     st.subheader("Current capabilities")
     st.markdown("""
 - Retrieves fixtures for a selected date from API-Football.
-- Retrieves up to five recent completed matches for each selected team.
+- Retrieves up to ten recent completed matches for each selected team.
+- Uses the current EAT date by default, with Today, Tomorrow and manual date selection.
+- Converts fixture timestamps to Africa/Dar_es_Salaam and displays exact kick-off date/time in EAT.
 - Summarises recent wins, draws, losses, goals scored and goals conceded.
 - Produces preliminary 1X2, goal-total, BTTS and correct-score probabilities using a Poisson model.
 - Caches recent data temporarily to reduce repeated API calls.
 
 **Important model boundary:** the current expected-goal inputs are estimates derived from recent actual goals. They are not StatsBomb xG or provider-supplied xG. This first version does not yet adjust for opponent strength, venue-specific form, injuries, suspensions, confirmed lineups, odds or market movement.
 
-**Not implemented yet:** corners/cards models, bookmaker comparison, expected value, daily VIP ranking, persistent pick history, settlement audits, backtesting and scheduled reports.
+**Not implemented yet:** verified xG/xGA, venue-specific split models, H2H research, injury/lineup verification, Elo and advanced goal models, corners/cards models, bookmaker comparison, expected value, daily VIP ranking, persistent pick history, settlement audits, backtesting and scheduled reports. The 09:00 EAT report and 05:00 EAT audit are policy targets only; automated jobs are not active yet.
 
 **Risk controls:** a probability is not a guarantee. The system must be tested on chronological out-of-sample data and calibrated before betting recommendations or staking decisions are enabled. If data is incomplete, do not treat the match as a qualified pick.
 """)
