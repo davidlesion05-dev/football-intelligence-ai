@@ -48,17 +48,26 @@ def format_kickoff_eat(value: str):
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_recent_matches(api_key: str, team_id: int):
-    # Fetch a small recent sample to limit API usage. Only completed matches are used.
+    # Free-plan compatible: use a date range instead of the premium "last" filter.
+    # Retrieve a rolling 120-day window, then select the latest completed matches locally.
+    today_eat = datetime.now(EAT).date()
+    from_date = today_eat - timedelta(days=120)
     matches = api_get(
         api_key,
         "fixtures",
-        {"team": team_id, "last": 10, "timezone": TIMEZONE},
+        {
+            "team": team_id,
+            "from": from_date.isoformat(),
+            "to": today_eat.isoformat(),
+            "timezone": TIMEZONE,
+        },
     )
     completed = [
         item for item in matches
         if item.get("fixture", {}).get("status", {}).get("short") in COMPLETED_STATUSES
         and item.get("goals", {}).get("home") is not None
         and item.get("goals", {}).get("away") is not None
+        and "friendly" not in str(item.get("league", {}).get("name", "")).lower()
     ]
     completed.sort(
         key=lambda item: item.get("fixture", {}).get("timestamp", 0),
@@ -305,7 +314,7 @@ with tab_model:
                         home_rate, away_rate = estimate_goal_rates(home_stats, away_stats)
                         model = analyse(home_rate, away_rate)
                     st.markdown(f"### {home_team.get('name')} vs {away_team.get('name')}")
-                    st.caption("Recent form sample: up to ten completed competitive matches per team, subject to provider coverage.")
+                    st.caption("Recent form sample: up to ten completed non-friendly matches from the previous 120 days, subject to API-Football coverage and plan limits.")
                     c1, c2 = st.columns(2)
                     with c1:
                         st.markdown(f"**{home_team.get('name')}**")
@@ -363,7 +372,7 @@ with tab_method:
     st.subheader("Current capabilities")
     st.markdown("""
 - Retrieves fixtures for a selected date from API-Football.
-- Retrieves up to ten recent completed matches for each selected team.
+- Retrieves up to ten recent completed non-friendly matches per team using a rolling 120-day date range (free-plan compatible; no premium Last filter).
 - Uses the current EAT date by default, with Today, Tomorrow and manual date selection.
 - Converts fixture timestamps to Africa/Dar_es_Salaam and displays exact kick-off date/time in EAT.
 - Summarises recent wins, draws, losses, goals scored and goals conceded.
