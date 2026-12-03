@@ -604,6 +604,35 @@ with tab_vip:
     report_date = st.session_state.fia_fixture_date or datetime.now(EAT).date()
     st.caption(f"Daily screening date: {report_date.strftime('%A, %d %B %Y')} • Africa/Dar_es_Salaam (EAT)")
     st.metric("Daily candidate games", f"{min(7, len(st.session_state.fia_fixtures))} / 7")
+
+    # Date-specific market board requested by the user. Markets are populated,
+    # while odds and probabilities remain explicitly unverified until sourced.
+    if report_date == date(2026, 12, 3):
+        st.markdown("### Today's selected markets — 03/12/2026")
+        st.caption(
+            "Provisional market shortlist for the remaining fixtures. "
+            "Exact prices and FIA-calculated probabilities have not been verified; "
+            "do not treat these as approved or guaranteed bets."
+        )
+        todays_markets = [
+            ("Saudi Pro League", "Saudi Arabia", "20:30 EAT", "Al Hilal", "Al Diriyah", "Al Hilal Double Chance (1X)", "Provisional market • odds not verified"),
+            ("Copa del Rey", "Spain", "21:00 EAT", "Atlético Paso", "Sevilla", "Sevilla Double Chance (X2)", "Provisional market • odds not verified"),
+            ("Copa del Rey", "Spain", "21:00 EAT", "Real Ávila", "Getafe", "Getafe Double Chance (X2)", "Provisional market • odds not verified"),
+            ("Premier League", "England", "23:00 EAT", "Tottenham", "Fulham", "Tottenham Double Chance (1X)", "Provisional market • odds not verified"),
+            ("Coppa Italia", "Italy", "23:00 EAT", "Juventus", "Sassuolo", "Juventus Double Chance (1X) & Under 4.5 Goals", "Provisional market • odds not verified"),
+            ("KNVB Beker", "Netherlands", "23:00 EAT", "Ajax", "FC Den Bosch", "Ajax Double Chance (1X) & Over 1.5 Goals", "Provisional market • odds not verified"),
+            ("Copa del Rey", "Spain", "23:00 EAT", "Real Jaén", "Valencia", "Valencia Double Chance (X2) & Over 1.5 Goals", "Provisional market • odds not verified"),
+        ]
+        inject_match_card_style()
+        for competition, country, kickoff, home, away, market, status in todays_markets:
+            render_match_card(
+                competition, country, kickoff, home, away, market, "—", status
+            )
+        st.caption(
+            "Odds: not verified. True probabilities: not calculated by FIA. "
+            "The 80% ULTRA SAFETY badge is intentionally withheld until a probability "
+            "is calculated and validated for the exact selected market."
+        )
     st.info(
         "FIA displays up to seven daily candidate games, ranked by kick-off time when full "
         "research is unavailable. Candidate status is not the same as an approved or validated bet."
