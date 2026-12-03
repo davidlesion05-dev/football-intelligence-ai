@@ -80,6 +80,35 @@ def load_recent_matches(api_key: str, team_id: int):
     return completed[:10]
 
 
+API_NINJAS_URL = "https://api.api-ninjas.com/v1/soccermatches"
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_ninjas_recent_matches(api_key: str, team_name: str):
+    """Load current-season results from API Ninjas using the provider's team name lookup."""
+    response = requests.get(
+        API_NINJAS_URL,
+        headers={"X-Api-Key": api_key},
+        params={"team": team_name},
+        timeout=25,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if isinstance(payload, dict) and payload.get("error"):
+        raise RuntimeError(str(payload["error"]))
+    if not isinstance(payload, list):
+        raise RuntimeError("API Ninjas returned an unexpected match-history response.")
+    completed = [
+        item for item in payload
+        if item.get("status") == "final"
+        and isinstance(item.get("home_score"), (int, float))
+        and isinstance(item.get("away_score"), (int, float))
+        and item.get("league") != "friendlies"
+    ]
+    completed.sort(key=lambda item: item.get("start_time", ""), reverse=True)
+    return completed[:10]
+
+
 def poisson_probs(lam: float, max_goals: int = 10):
     lam = max(0.05, min(float(lam), 5.0))
     probs = [
@@ -186,6 +215,71 @@ def team_form(matches, team_id: int):
     }
 
 
+def team_form_ninjas(matches, team_name: str):
+    """Summarise API Ninjas matches; team identity is matched by normalized name."""
+    target = " ".join(team_name.casefold().split())
+    scored, conceded, wins, draws, losses = [], [], 0, 0, 0
+    home_scored, home_conceded, away_scored, away_conceded = [], [], [], []
+    clean_sheets = failed_to_score = 0
+    rows = []
+    for item in matches:
+        home = item.get("home_team", {}) or {}
+        away = item.get("away_team", {}) or {}
+        is_home = " ".join(str(home.get("name", "")).casefold().split()) == target
+        is_away = " ".join(str(away.get("name", "")).casefold().split()) == target
+        if not (is_home or is_away):
+            continue
+        home_goals, away_goals = item.get("home_score"), item.get("away_score")
+        if not isinstance(home_goals, (int, float)) or not isinstance(away_goals, (int, float)):
+            continue
+        gf, ga = (float(home_goals), float(away_goals)) if is_home else (float(away_goals), float(home_goals))
+        scored.append(gf)
+        conceded.append(ga)
+        if is_home:
+            home_scored.append(gf)
+            home_conceded.append(ga)
+        else:
+            away_scored.append(gf)
+            away_conceded.append(ga)
+        clean_sheets += int(ga == 0)
+        failed_to_score += int(gf == 0)
+        if gf > ga:
+            outcome = "W"
+            wins += 1
+        elif gf == ga:
+            outcome = "D"
+            draws += 1
+        else:
+            outcome = "L"
+            losses += 1
+        opponent = (away if is_home else home).get("name", "Opponent")
+        start_time = item.get("start_time", "")
+        rows.append({
+            "Date": format_kickoff_eat(start_time),
+            "Competition": item.get("league", "Unknown"),
+            "Opponent": opponent,
+            "Venue": "Home" if is_home else "Away",
+            "Score": f"{int(home_goals)}-{int(away_goals)}",
+            "Result": outcome,
+        })
+    if not scored:
+        raise ValueError(f"API Ninjas returned no completed current-season matches matching '{team_name}'. Check competition coverage or team-name matching.")
+    mean = lambda values: sum(values) / len(values) if values else None
+    return {
+        "played": len(scored),
+        "gf": mean(scored),
+        "ga": mean(conceded),
+        "record": f"{wins}W {draws}D {losses}L",
+        "clean_sheet_rate": clean_sheets / len(scored),
+        "failed_to_score_rate": failed_to_score / len(scored),
+        "home_gf": mean(home_scored),
+        "home_ga": mean(home_conceded),
+        "away_gf": mean(away_scored),
+        "away_ga": mean(away_conceded),
+        "rows": rows,
+    }
+
+
 def estimate_goal_rates(home_form, away_form):
     # Goal-based proxy with modest league-average shrinkage and home advantage.
     # These are NOT provider xG values.
@@ -200,6 +294,13 @@ def estimate_goal_rates(home_form, away_form):
         + 0.20 * 1.15
     )
     return max(0.10, min(home_rate, 4.5)), max(0.10, min(away_rate, 4.5))
+
+
+def get_ninjas_secret_key():
+    try:
+        return st.secrets.get("API_NINJAS_KEY", "")
+    except Exception:
+        return ""
 
 
 def get_secret_key():
@@ -223,8 +324,14 @@ with st.sidebar:
         "API-Football key",
         value=secret_key,
         type="password",
-        help="For deployment, store this as API_FOOTBALL_KEY in Streamlit Secrets.",
+        help="Store as API_FOOTBALL_KEY in Streamlit Secrets.",
     )
+    ninjas_key = get_ninjas_secret_key()
+    st.caption("Recent team results: API Ninjas")
+    if ninjas_key:
+        st.success("API Ninjas key detected")
+    else:
+        st.warning("Add API_NINJAS_KEY in Streamlit Secrets to enable current-season team form.")
     date_mode = st.radio("Fixture date", ["Today", "Tomorrow", "Choose date"], index=0)
     if date_mode == "Today":
         selected_date = now_eat.date()
@@ -289,7 +396,9 @@ with tab_model:
     if not fixtures:
         st.info("Load fixtures first. Then select a match here for automatic recent-form analysis.")
     elif not api_key:
-        st.warning("Your API key is not available. Add it in the sidebar.")
+        st.warning("Your API-Football key is not available. Add it in Streamlit Secrets.")
+    elif not ninjas_key:
+        st.warning("Add API_NINJAS_KEY in Streamlit Secrets before analysing recent team form.")
     else:
         options = {}
         for index, item in enumerate(fixtures):
@@ -311,14 +420,16 @@ with tab_model:
             else:
                 try:
                     with st.spinner("Retrieving each team's latest completed matches..."):
-                        home_matches = load_recent_matches(api_key, int(home_id))
-                        away_matches = load_recent_matches(api_key, int(away_id))
-                        home_stats = team_form(home_matches, int(home_id))
-                        away_stats = team_form(away_matches, int(away_id))
+                        home_name = home_team.get("name", "")
+                        away_name = away_team.get("name", "")
+                        home_matches = load_ninjas_recent_matches(ninjas_key, home_name)
+                        away_matches = load_ninjas_recent_matches(ninjas_key, away_name)
+                        home_stats = team_form_ninjas(home_matches, home_name)
+                        away_stats = team_form_ninjas(away_matches, away_name)
                         home_rate, away_rate = estimate_goal_rates(home_stats, away_stats)
                         model = analyse(home_rate, away_rate)
                     st.markdown(f"### {home_team.get('name')} vs {away_team.get('name')}")
-                    st.caption("Recent form sample: up to ten completed non-friendly matches from the previous 120 days, subject to API-Football coverage and plan limits.")
+                    st.caption("Recent form source: API Ninjas current-season results; up to ten latest completed non-friendly matches. Coverage and exact team-name matching vary by competition.")
                     c1, c2 = st.columns(2)
                     with c1:
                         st.markdown(f"**{home_team.get('name')}**")
@@ -371,10 +482,9 @@ with tab_model:
                     st.error(f"Team data request failed: {exc}. Check API plan limits and key permissions.")
                 except Exception as exc:
                     error_text = str(exc)
-                    if "Free plans do not have access to this season" in error_text:
-                        st.error("Your API-Football Free plan does not provide the recent-match history needed for this 2026 fixture.")
-                        st.warning("FIA has not generated a prediction. The provider only allows seasons 2022–2024 on your current plan, which is too old to represent current team form.")
-                        st.info("To enable current-form analysis, upgrade API-Football to a plan that includes the current season, or connect a different data provider with current historical fixtures. Do not use 2024 results as a substitute for 2026 form.")
+                    if "no completed current-season matches matching" in error_text:
+                        st.error(error_text)
+                        st.info("FIA has not generated a prediction. The selected team may not be covered by API Ninjas, or its name may not match the provider's club record.")
                     else:
                         st.error(f"Could not analyse this match: {exc}")
 
@@ -382,12 +492,14 @@ with tab_method:
     st.subheader("Current capabilities")
     st.markdown("""
 - Retrieves fixtures for a selected date from API-Football.
-- Retrieves up to ten recent completed non-friendly matches per team using a rolling 120-day date range (free-plan compatible; no premium Last filter).
+- Retrieves up to ten latest completed non-friendly matches per team from API Ninjas' current-season dataset (where the competition and team are covered).
 - Uses the current EAT date by default, with Today, Tomorrow and manual date selection.
 - Converts fixture timestamps to Africa/Dar_es_Salaam and displays exact kick-off date/time in EAT.
 - Summarises recent wins, draws, losses, goals scored and goals conceded.
 - Produces preliminary 1X2, goal-total, BTTS and correct-score probabilities using a Poisson model.
 - Caches recent data temporarily to reduce repeated API calls.
+
+**Data-source boundary:** API-Football supplies the fixture list; API Ninjas supplies current-season completed match history for team-form calculations. The providers use different team identifiers, so FIA matches team records by normalized club name and refuses to predict if a matching sample is unavailable. API Ninjas' free plan does not provide in-progress match scores or permit commercial use.
 
 **Important model boundary:** the current expected-goal inputs are estimates derived from recent actual goals. They are not StatsBomb xG or provider-supplied xG. This first version does not yet adjust for opponent strength, venue-specific form, injuries, suspensions, confirmed lineups, odds or market movement.
 
