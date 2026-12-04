@@ -166,15 +166,24 @@ def load_ninjas_recent_matches(api_key: str, team_name: str, league_slug: str = 
     """Resolve a permanent API Ninjas club ID through both supported soccer team directories."""
     headers = {"X-Api-Key": api_key}
     wanted = normalize_team_name(team_name)
+    # Provider naming differs from fixture feeds (e.g. Bayern München vs Bayern Munich).
+    aliases = {
+        "bayern munchen": ["Bayern Munich", "FC Bayern Munich", "FC Bayern München"],
+        "bayern munich": ["Bayern München", "FC Bayern München", "FC Bayern Munich"],
+    }
+    search_names = list(dict.fromkeys([team_name] + aliases.get(wanted, [])))
+    wanted_names = {normalize_team_name(name) for name in search_names}
     resolved_id = None
     resolved_name = team_name
     lookup_errors = []
 
-    # Try direct team lookup in the unified directory, then the dedicated soccer-club directory.
-    lookups = [
-        (API_NINJAS_TEAMS_URL, {"sport": "soccer", "team": team_name}),
-        (API_NINJAS_CLUBS_URL, {"team": team_name}),
-    ]
+    # Try every known spelling in both provider directories before scanning the league roster.
+    lookups = []
+    for search_name in search_names:
+        lookups.extend([
+            (API_NINJAS_TEAMS_URL, {"sport": "soccer", "team": search_name}),
+            (API_NINJAS_CLUBS_URL, {"team": search_name}),
+        ])
     for url, params in lookups:
         try:
             response = requests.get(url, headers=headers, params=params, timeout=25)
@@ -183,7 +192,7 @@ def load_ninjas_recent_matches(api_key: str, team_name: str, league_slug: str = 
                     if not isinstance(club, dict) or not club.get("team_id"):
                         continue
                     names = [club.get("name"), club.get("short_name"), club.get("abbreviation")]
-                    if any(normalize_team_name(name) == wanted for name in names if name):
+                    if any(normalize_team_name(name) in wanted_names for name in names if name):
                         resolved_id = club["team_id"]
                         resolved_name = club.get("name") or team_name
                         break
@@ -209,7 +218,7 @@ def load_ninjas_recent_matches(api_key: str, team_name: str, league_slug: str = 
                         if not isinstance(club, dict) or not club.get("team_id"):
                             continue
                         names = [club.get("name"), club.get("short_name"), club.get("abbreviation")]
-                        if any(normalize_team_name(name) == wanted for name in names if name):
+                        if any(normalize_team_name(name) in wanted_names for name in names if name):
                             exact.append(club)
                     # Only accept a unique exact match; never guess between similarly named teams.
                     unique_ids = {club["team_id"] for club in exact}
