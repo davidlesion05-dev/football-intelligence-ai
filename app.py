@@ -633,6 +633,40 @@ with tab_vip:
             "The 80% ULTRA SAFETY badge is intentionally withheld until a probability "
             "is calculated and validated for the exact selected market."
         )
+    # Researched external market shortlist for Friday 04/12/2026.
+    if report_date == date(2026, 12, 4):
+        st.markdown("### Market selections — Friday 04/12/2026")
+        st.caption(
+            "Markets and reference prices collected from published third-party odds/prediction pages. "
+            "These are not live bookmaker quotes or FIA-validated probabilities; confirm the exact price "
+            "and market in your sportsbook before considering a bet."
+        )
+        researched_markets = [
+            ("La Liga", "Spain", "23:00 EAT", "Alaves", "Espanyol", "Under 3.5 Goals", "1.28", "Third-party estimate: 78% • price is a reference"),
+            ("Serie A", "Italy", "22:45 EAT", "Bologna", "AS Roma", "Over 1.5 Goals", "1.20", "Third-party estimate: 80% • price is a reference"),
+            ("Bundesliga", "Germany", "22:30 EAT", "Bayern Munich", "SC Paderborn", "Over 2.5 Goals", "1.25", "Third-party estimate: 73% • price is a reference"),
+            ("Ligue 1", "France", "22:45 EAT", "Toulouse", "Paris Saint-Germain", "Both Teams to Score — YES", "1.57", "Third-party estimate: 64% • price is a reference"),
+            ("Eredivisie", "Netherlands", "23:00 EAT", "Telstar", "Groningen", "Over 2.5 Goals", "1.48", "Third-party estimate: 69% • price is a reference"),
+            ("Primeira Liga", "Portugal", "00:15 EAT (05 Dec)", "Sporting CP", "Maritimo", "Sporting CP to Win", "1.17", "Third-party estimate: 72% • price is a reference"),
+        ]
+        inject_match_card_style()
+        for competition, country, kickoff, home, away, market, odds, status in researched_markets:
+            render_match_card(
+                competition, country, kickoff, home, away, market,
+                odds, status
+            )
+        st.markdown("**Research sources**")
+        st.markdown(
+            "- [GoalNumbers — 4 December predictions](https://www.goalnumbers.com/predictions/2026-12-04)\n"
+            "- [Oddschecker — football odds](https://www.oddschecker.com/Football)\n"
+            "- [WBookie — 4 December odds comparison](https://www.wbookie.com/en/odds?date=2026-12-04)\n"
+            "- [PredictStats — 4 December match statistics](https://predictstats.com/en/football-stats-predictions/2026-12-04)"
+        )
+        st.warning(
+            "No selection is marked VIP Approved. The percentages are external estimates, not FIA model outputs. "
+            "No ULTRA SAFETY badge is applied. Odds can move or differ by bookmaker."
+        )
+
     st.info(
         "FIA displays up to seven daily candidate games, ranked by kick-off time when full "
         "research is unavailable. Candidate status is not the same as an approved or validated bet."
@@ -654,73 +688,22 @@ with tab_vip:
     ]
     st.dataframe(pd.DataFrame(gate_rows), use_container_width=True, hide_index=True)
 
-    st.markdown("#### Today's fixture coverage")
-    current_fixtures = st.session_state.fia_fixtures
-    if current_fixtures:
-        coverage_rows = []
-        for item in current_fixtures:
-            teams = item.get("teams", {})
-            league = item.get("league", {})
-            fixture = item.get("fixture", {})
-            coverage_rows.append({
-                "Kick-off (EAT)": format_kickoff_eat(fixture.get("date", "")),
-                "Competition": league.get("name", "Unknown"),
-                "Fixture": f"{teams.get('home', {}).get('name', 'Home')} vs {teams.get('away', {}).get('name', 'Away')}",
-                "Selected market": "Pending research",
-                "Market odds": "Not verified",
-                "Estimated probability": "Not calculated",
-                "Screening status": "FALLBACK — research and price verification incomplete",
-                "Confidence": "Unrated — insufficient validated evidence",
-            })
-        candidate_rows = sorted(
-            coverage_rows,
-            key=lambda row: row.get("Kick-off (EAT)", "")
-        )[:7]
-        approved_rows = []
-        fallback_rows = []
-        for rank, row in enumerate(candidate_rows, start=1):
-            row["Daily rank"] = rank
-            # No candidate is auto-approved until all mandatory research and price gates
-            # are implemented and verified. Keep the daily seven-slot board transparent.
-            row["Selection class"] = "FALLBACK — NOT VIP APPROVED"
-            row["Reason"] = "Mandatory research, verified odds and model validation are not yet complete"
-            fallback_rows.append(row)
-        st.markdown("**VIP Approved selections**")
-        if approved_rows:
-            st.dataframe(pd.DataFrame(approved_rows), use_container_width=True, hide_index=True)
+    with st.expander("Raw fixture feed — optional; not market recommendations"):
+        current_fixtures = st.session_state.fia_fixtures
+        if current_fixtures:
+            raw_rows = []
+            for item in current_fixtures:
+                teams = item.get("teams", {})
+                league = item.get("league", {})
+                fixture = item.get("fixture", {})
+                raw_rows.append({
+                    "Kick-off (EAT)": format_kickoff_eat(fixture.get("date", "")),
+                    "Competition": league.get("name", "Unknown"),
+                    "Fixture": f"{teams.get('home', {}).get('name', 'Home')} vs {teams.get('away', {}).get('name', 'Away')}",
+                })
+            st.dataframe(pd.DataFrame(raw_rows), use_container_width=True, hide_index=True)
         else:
-            st.info("No candidates have passed all VIP approval checks yet. FIA will still display the available ranked selections as provisional or fallback picks.")
-        st.markdown("**Fallback selections — ranked fixture candidates**")
-        inject_match_card_style()
-        if fallback_rows:
-            for row in fallback_rows:
-                fixture = next(
-                    (
-                        item for item in current_fixtures
-                        if f'{item.get("teams", {}).get("home", {}).get("name", "Home")} vs {item.get("teams", {}).get("away", {}).get("name", "Away")}' == row["Fixture"]
-                    ),
-                    {}
-                )
-                teams = fixture.get("teams", {})
-                league = fixture.get("league", {})
-                kickoff = format_kickoff_eat(fixture.get("fixture", {}).get("date", ""))
-                render_match_card(
-                    league.get("name", "Competition"),
-                    league.get("country", ""),
-                    kickoff,
-                    teams.get("home", {}).get("name", "Home"),
-                    teams.get("away", {}).get("name", "Away"),
-                    row["Selected market"],
-                    "—",
-                    "FALLBACK — NOT VIP APPROVED • Market and odds require research"
-                )
-        else:
-            st.warning("No fixtures were returned by the connected provider for this date.")
-        if len(candidate_rows) < 7:
-            st.caption(f"Only {len(candidate_rows)} fixtures were returned by the connected provider for this date. FIA shows all available candidates and never invents fixtures.")
-        st.caption("Effective policy date: 03/12/2026. The board fills up to seven places when fixtures exist. Fallbacks are not approved bets and must not be described as ultra-safe.")
-    else:
-        st.info("Load today's fixtures in the sidebar to populate this screening board.")
+            st.info("Load fixtures in the sidebar to view the raw provider feed.")
 
     st.markdown("#### Required VIP report format")
     st.caption("Every approved or fallback selection must use this full report structure. Unknown or unavailable evidence is explicitly labelled; model estimates are never presented as verified facts.")
