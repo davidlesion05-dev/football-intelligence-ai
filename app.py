@@ -124,7 +124,7 @@ def ninjas_league_slug(league_name: str):
         (("allsvenskan",), "allsvenskan"),
         (("eliteserien norway", "norwegian eliteserien"), "eliteserien"),
         (("russian premier league",), "rpl"),
-        (("saudi pro league",), "saudiproleague"),
+        (("saudi pro league", "saudi professional league", "roshn saudi league"), "saudiproleague"),
         (("brasileirao", "brazil serie a"), "brasileirao"),
         (("liga mx", "mexican liga mx"), "ligamx"),
         (("argentina liga profesional", "argentine primera division"), "ligaprofesional"),
@@ -171,6 +171,8 @@ def load_ninjas_recent_matches(api_key: str, team_name: str, league_slug: str = 
         "toulouse": ["Toulouse FC", "Toulouse Football Club", "TOU"],
         "penarol": ["Peñarol", "Club Atlético Peñarol"],
         "liverpool montevideo": ["Liverpool FC (Montevideo)", "Liverpool Fútbol Club"],
+        "al ahli jeddah": ["Al-Ahli Saudi FC", "Al Ahli Saudi", "Al-Ahli", "Al Ahli"],
+        "al-ahli jeddah": ["Al Ahli Jeddah", "Al-Ahli Saudi FC", "Al Ahli Saudi", "Al-Ahli"],
     }
     search_names = list(dict.fromkeys([team_name] + aliases.get(wanted, [])))
     wanted_names = {normalize_team_name(name) for name in search_names}
@@ -203,6 +205,32 @@ def load_ninjas_recent_matches(api_key: str, team_name: str, league_slug: str = 
         if resolved_id:
             break
 
+    # The provider recommends the unified sportsteams directory for some clubs.
+    if not resolved_id:
+        for search_name in search_names:
+            try:
+                response = requests.get(
+                    API_NINJAS_TEAMS_URL, headers=headers,
+                    params={"sport": "soccer", "team": search_name}, timeout=25
+                )
+                if response.ok:
+                    for club in _team_candidates(response.json()):
+                        if not isinstance(club, dict) or club.get("sport") != "soccer" or not club.get("team_id"):
+                            continue
+                        names = [club.get("name"), club.get("short_name"), club.get("abbreviation")]
+                        if any(normalize_team_name(name) in wanted_names for name in names if name):
+                            resolved_id = club["team_id"]
+                            resolved_name = club.get("name") or team_name
+                            break
+                else:
+                    lookup_errors.append(
+                        f"sportsteams team lookup HTTP {response.status_code}: {response.text[:250]}"
+                    )
+            except requests.RequestException as exc:
+                lookup_errors.append(f"sportsteams team lookup: {exc}")
+            if resolved_id:
+                break
+
     # If direct lookup misses, inspect the supported competition roster.
     if not resolved_id and league_slug:
         try:
@@ -228,6 +256,32 @@ def load_ninjas_recent_matches(api_key: str, team_name: str, league_slug: str = 
                 )
         except requests.RequestException as exc:
             lookup_errors.append(f"soccerclubs roster: {exc}")
+
+    # Last directory fallback: scan the unified soccer roster for the mapped competition.
+    if not resolved_id and league_slug:
+        try:
+            response = requests.get(
+                API_NINJAS_TEAMS_URL, headers=headers,
+                params={"sport": "soccer", "league": league_slug}, timeout=25
+            )
+            if response.ok:
+                exact = []
+                for club in _team_candidates(response.json()):
+                    if not isinstance(club, dict) or club.get("sport") != "soccer" or not club.get("team_id"):
+                        continue
+                    names = [club.get("name"), club.get("short_name"), club.get("abbreviation")]
+                    if any(normalize_team_name(name) in wanted_names for name in names if name):
+                        exact.append(club)
+                unique_ids = {club["team_id"] for club in exact}
+                if len(unique_ids) == 1:
+                    resolved_id = exact[0]["team_id"]
+                    resolved_name = exact[0].get("name") or team_name
+            else:
+                lookup_errors.append(
+                    f"sportsteams {league_slug} roster HTTP {response.status_code}: {response.text[:250]}"
+                )
+        except requests.RequestException as exc:
+            lookup_errors.append(f"sportsteams roster: {exc}")
 
     if not resolved_id:
         detail = "; ".join(lookup_errors) or "No exact team match in the provider's soccer-club directory."
