@@ -689,7 +689,7 @@ with tab_model:
                         home_rate, away_rate = estimate_goal_rates(home_stats, away_stats)
                         model = analyse(home_rate, away_rate)
                     st.markdown(f"### {home_team.get('name')} vs {away_team.get('name')}")
-                    st.caption("Recent form source: API Ninjas current-season results; club IDs are resolved where available, with a league-code fallback. Up to ten latest completed non-friendly matches.")
+                    st.caption("Recent form source: API Ninjas current-season results. FIA requires a verified provider club ID and reports unsupported teams instead of guessing. Up to ten latest completed non-friendly matches.")
                     c1, c2 = st.columns(2)
                     with c1:
                         st.markdown(f"**{home_team.get('name')}**")
