@@ -83,73 +83,167 @@ def load_recent_matches(api_key: str, team_id: int):
 
 API_NINJAS_URL = "https://api.api-ninjas.com/v1/soccermatches"
 API_NINJAS_TEAMS_URL = "https://api.api-ninjas.com/v1/sportsteams"
+API_NINJAS_CLUBS_URL = "https://api.api-ninjas.com/v1/soccerclubs"
+
+
+def normalize_team_name(value: str):
+    """Normalize accents and common club prefixes for safe team-name matching."""
+    import re
+    import unicodedata
+    value = unicodedata.normalize("NFKD", str(value or ""))
+    value = "".join(char for char in value if not unicodedata.combining(char))
+    value = re.sub(r"[^a-z0-9]+", " ", value.casefold()).strip()
+    tokens = [token for token in value.split() if token not in {
+        "fc", "cf", "afc", "sc", "sv", "ac", "as", "cd", "ud", "fk", "sk", "nk", "bk"
+    }]
+    return " ".join(tokens)
+
+
+def ninjas_league_slug(league_name: str):
+    """Map API-Football competition names to API Ninjas' documented league codes."""
+    name = normalize_team_name(league_name)
+    mappings = [
+        (("premier league", "english premier league"), "epl"),
+        (("la liga", "laliga", "primera division"), "laliga"),
+        (("bundesliga 2", "2 bundesliga"), "bundesliga2"),
+        (("bundesliga",), "bundesliga"),
+        (("serie b",), "serieb"),
+        (("serie a",), "seriea"),
+        (("ligue 2",), "ligue2"),
+        (("ligue 1",), "ligue1"),
+        (("championship",), "championship"),
+        (("league one",), "leagueone"),
+        (("league two",), "leaguetwo"),
+        (("scottish premiership",), "scottishpremiership"),
+        (("eredivisie",), "eredivisie"),
+        (("primeira liga", "liga portugal"), "primeiraliga"),
+        (("super lig", "super league turkey"), "superlig"),
+        (("belgian pro league", "jupiler pro league"), "belgianproleague"),
+        (("austrian bundesliga",), "austrianbundesliga"),
+        (("danish superliga",), "danishsuperliga"),
+        (("allsvenskan",), "allsvenskan"),
+        (("eliteserien",), "eliteserien"),
+        (("russian premier league",), "rpl"),
+        (("saudi pro league",), "saudiproleague"),
+        (("brasileirao", "serie a brazil"), "brasileirao"),
+        (("liga mx",), "ligamx"),
+        (("liga profesional", "argentine primera"), "ligaprofesional"),
+        (("mls", "major league soccer"), "mls"),
+        (("j1 league",), "j1league"),
+        (("champions league",), "ucl"),
+        (("europa league",), "uel"),
+        (("conference league",), "uecl"),
+        (("fa cup",), "facup"),
+        (("efl cup", "carabao cup"), "eflcup"),
+        (("copa del rey",), "copadelrey"),
+        (("dfb pokal",), "dfbpokal"),
+        (("coppa italia",), "coppaitalia"),
+        (("coupe de france",), "coupedefrance"),
+        (("eredivisie cup",), "eredivisie"),
+        (("afcon", "africa cup of nations"), "afcon"),
+        (("asian cup",), "asiancup"),
+        (("world cup",), "worldcup"),
+        (("copa america",), "copaamerica"),
+        (("concacaf champions cup",), "concacafcc"),
+        (("libertadores",), "libertadores"),
+        (("sudamericana",), "sudamericana"),
+        (("ligue 1 senegal", "premier league senegal"), "premiereligue"),
+    ]
+    for phrases, slug in mappings:
+        if any(phrase in name for phrase in phrases):
+            return slug
+    return ""
+
+
+def _team_candidates(payload):
+    if isinstance(payload, dict):
+        payload = [payload]
+    return payload if isinstance(payload, list) else []
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_ninjas_recent_matches(api_key: str, team_name: str, league_slug: str = ""):
-    """Resolve the canonical soccer team ID, then load that team's current-season results."""
+    """Resolve a permanent API Ninjas club ID through both supported soccer team directories."""
     headers = {"X-Api-Key": api_key}
-    team_id = None
+    wanted = normalize_team_name(team_name)
+    resolved_id = None
     resolved_name = team_name
+    lookup_errors = []
 
-    # The unified sportsteams endpoint returns permanent soccer IDs such as
-    # soccer-bayern-munich. A team ID removes the need to pass a league.
-    lookup_params = {"sport": "soccer", "team": team_name}
-    if league_slug:
-        lookup_params["league"] = league_slug
-    clubs_response = requests.get(
-        API_NINJAS_TEAMS_URL,
-        headers=headers,
-        params=lookup_params,
-        timeout=25,
-    )
-    if clubs_response.ok:
-        clubs = clubs_response.json()
-        if isinstance(clubs, dict):
-            clubs = [clubs]
-        if isinstance(clubs, list):
-            wanted = " ".join(team_name.casefold().replace("ü", "u").replace("ö", "o").replace("ä", "a").split())
-            candidates = []
-            for club in clubs:
-                if not isinstance(club, dict) or not club.get("team_id"):
-                    continue
-                names = [
-                    club.get("name", ""),
-                    club.get("short_name", ""),
-                    club.get("abbreviation", ""),
-                ]
-                normalized = [
-                    " ".join(str(value).casefold().replace("ü", "u").replace("ö", "o").replace("ä", "a").split())
-                    for value in names if value
-                ]
-                if wanted in normalized:
-                    candidates.insert(0, club)
-                elif any(wanted in value or value in wanted for value in normalized if value):
-                    candidates.append(club)
-            if candidates:
-                selected = candidates[0]
-                team_id = selected["team_id"]
-                resolved_name = selected.get("name") or team_name
+    # Try direct team lookup in the unified directory, then the dedicated soccer-club directory.
+    lookups = [
+        (API_NINJAS_TEAMS_URL, {"sport": "soccer", "team": team_name}),
+        (API_NINJAS_CLUBS_URL, {"team": team_name}),
+    ]
+    for url, params in lookups:
+        try:
+            response = requests.get(url, headers=headers, params=params, timeout=25)
+            if response.ok:
+                for club in _team_candidates(response.json()):
+                    if not isinstance(club, dict) or not club.get("team_id"):
+                        continue
+                    names = [club.get("name"), club.get("short_name"), club.get("abbreviation")]
+                    if any(normalize_team_name(name) == wanted for name in names if name):
+                        resolved_id = club["team_id"]
+                        resolved_name = club.get("name") or team_name
+                        break
+            else:
+                lookup_errors.append(f"{url.rsplit('/', 1)[-1]} HTTP {response.status_code}")
+        except requests.RequestException as exc:
+            lookup_errors.append(f"{url.rsplit('/', 1)[-1]}: {exc}")
+        if resolved_id:
+            break
 
-    if team_id:
-        params = {"team": team_id}
+    # If direct lookup did not find the club, scan the provider's competition roster.
+    if not resolved_id and league_slug:
+        roster_lookups = [
+            (API_NINJAS_TEAMS_URL, {"sport": "soccer", "league": league_slug}),
+            (API_NINJAS_CLUBS_URL, {"league": league_slug}),
+        ]
+        for url, params in roster_lookups:
+            try:
+                response = requests.get(url, headers=headers, params=params, timeout=25)
+                if response.ok:
+                    exact = []
+                    for club in _team_candidates(response.json()):
+                        if not isinstance(club, dict) or not club.get("team_id"):
+                            continue
+                        names = [club.get("name"), club.get("short_name"), club.get("abbreviation")]
+                        if any(normalize_team_name(name) == wanted for name in names if name):
+                            exact.append(club)
+                    # Only accept a unique exact match; never guess between similarly named teams.
+                    unique_ids = {club["team_id"] for club in exact}
+                    if len(unique_ids) == 1:
+                        selected = exact[0]
+                        resolved_id = selected["team_id"]
+                        resolved_name = selected.get("name") or team_name
+                        break
+                else:
+                    lookup_errors.append(f"{url.rsplit('/', 1)[-1]} roster HTTP {response.status_code}")
+            except requests.RequestException as exc:
+                lookup_errors.append(f"{url.rsplit('/', 1)[-1]} roster: {exc}")
+            if resolved_id:
+                break
+
+    if resolved_id:
+        params = {"team": resolved_id}
     elif league_slug:
-        # Fallback to team-name + explicit supported league code only.
+        # Last documented fallback; do not send a team-only request without a permanent ID.
         params = {"team": team_name, "league": league_slug}
     else:
+        detail = "; ".join(lookup_errors) or "No exact team match in either provider directory."
         raise RuntimeError(
-            f"API Ninjas could not resolve '{team_name}' to a soccer team ID, "
-            "and FIA has no supported league code for this competition. "
-            "No match-history request was sent because the provider requires a league or team ID."
+            f"FIA could not resolve '{team_name}' to a verified API Ninjas team ID. "
+            f"No league code is available for this competition. Lookup detail: {detail}"
         )
 
     response = requests.get(API_NINJAS_URL, headers=headers, params=params, timeout=25)
     if not response.ok:
         detail = response.text[:700].strip()
         raise RuntimeError(
-            f"API Ninjas rejected team '{team_name}' (HTTP {response.status_code}). "
-            f"Provider message: {detail or 'No error details returned.'} "
-            f"Team ID resolved: {'yes' if team_id else 'no'}; league fallback: {league_slug or 'unavailable'}."
+            f"API Ninjas could not return recent matches for '{team_name}' "
+            f"(HTTP {response.status_code}). Provider message: {detail or 'No details returned.'} "
+            f"Team ID resolved: {'yes' if resolved_id else 'no'}; league fallback: {league_slug or 'unavailable'}."
         )
     payload = response.json()
     if isinstance(payload, dict) and payload.get("error"):
@@ -283,7 +377,7 @@ def team_form(matches, team_id: int):
 
 def team_form_ninjas(matches, team_name: str):
     """Summarise API Ninjas matches; team identity is matched by normalized name."""
-    target = " ".join(team_name.casefold().split())
+    target = normalize_team_name(team_name)
     scored, conceded, wins, draws, losses = [], [], 0, 0, 0
     home_scored, home_conceded, away_scored, away_conceded = [], [], [], []
     clean_sheets = failed_to_score = 0
@@ -291,8 +385,8 @@ def team_form_ninjas(matches, team_name: str):
     for item in matches:
         home = item.get("home_team", {}) or {}
         away = item.get("away_team", {}) or {}
-        is_home = " ".join(str(home.get("name", "")).casefold().split()) == target
-        is_away = " ".join(str(away.get("name", "")).casefold().split()) == target
+        is_home = normalize_team_name(home.get("name", "")) == target
+        is_away = normalize_team_name(away.get("name", "")) == target
         if not (is_home or is_away):
             continue
         home_goals, away_goals = item.get("home_score"), item.get("away_score")
