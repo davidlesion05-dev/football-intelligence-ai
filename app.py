@@ -646,9 +646,9 @@ with tab_vip:
     current_fixtures = st.session_state.fia_fixtures
     if not current_fixtures:
         st.info("Load today's fixtures in the sidebar. FIA will then analyse the available matches.")
-    elif not ninjas_key:
+    elif not api_key:
         st.warning(
-            "Automatic market analysis needs API_NINJAS_KEY in Streamlit Secrets. "
+            "Automatic market analysis needs API_FOOTBALL_KEY in Streamlit Secrets. "
             "Add it privately in Streamlit Cloud; never paste the key into chat or GitHub."
         )
     else:
@@ -658,7 +658,7 @@ with tab_vip:
         )[:7]
         st.caption(
             "FIA analyses up to seven fixtures using each team's latest completed results "
-            "and its Poisson goal model. Markets are ranked by estimated probability. "
+            "from API-Football and its Poisson goal model. Markets are ranked by estimated probability. "
             "These are model estimates, not guarantees or bookmaker value signals."
         )
         inject_match_card_style()
@@ -673,10 +673,14 @@ with tab_vip:
             home_name = home_team.get("name", "Home")
             away_name = away_team.get("name", "Away")
             try:
-                home_matches = load_ninjas_recent_matches(ninjas_key, home_name)
-                away_matches = load_ninjas_recent_matches(ninjas_key, away_name)
-                home_stats = team_form_ninjas(home_matches, home_name)
-                away_stats = team_form_ninjas(away_matches, away_name)
+                home_id = home_team.get("id")
+                away_id = away_team.get("id")
+                if not home_id or not away_id:
+                    raise ValueError("API-Football did not provide a valid team ID for both clubs.")
+                home_matches = load_recent_matches(api_key, int(home_id))
+                away_matches = load_recent_matches(api_key, int(away_id))
+                home_stats = team_form(home_matches, int(home_id))
+                away_stats = team_form(away_matches, int(away_id))
                 result = select_market_from_form(home_stats, away_stats)
                 result.update({
                     "competition": league.get("name", "Competition"),
