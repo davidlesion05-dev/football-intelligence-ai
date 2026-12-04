@@ -717,7 +717,7 @@ with tab_vip:
                     result["home"], result["away"], result["selected_market"],
                     "Odds unavailable",
                     f"MODEL ESTIMATE • {probability_pct:.1f}% • Fair odds {fair_odds:.2f} • Bookmaker price not connected",
-                    probability=probability_pct if probability_pct >= 80 else None,
+                    probability=None,
                 )
                 with st.expander(f"Rank #{rank} — model evidence: {result['home']} vs {result['away']}"):
                     st.write(
