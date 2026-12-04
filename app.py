@@ -235,15 +235,14 @@ def load_ninjas_recent_matches(api_key: str, team_name: str, league_slug: str = 
                 break
 
     if resolved_id:
+        # A verified permanent ID is the only safe way to query matches across competitions.
         params = {"team": resolved_id}
-    elif league_slug:
-        # Last documented fallback; do not send a team-only request without a permanent ID.
-        params = {"team": team_name, "league": league_slug}
     else:
-        detail = "; ".join(lookup_errors) or "No exact team match in either provider directory."
+        detail = "; ".join(lookup_errors) or "No exact team match in either provider directory or league roster."
         raise RuntimeError(
             f"FIA could not resolve '{team_name}' to a verified API Ninjas team ID. "
-            f"No league code is available for this competition. Lookup detail: {detail}"
+            f"Recent-match lookup was stopped to avoid an invalid team-name/league request. "
+            f"Competition code checked: {league_slug or 'unavailable'}. Lookup detail: {detail}"
         )
 
     response = requests.get(API_NINJAS_URL, headers=headers, params=params, timeout=25)
