@@ -696,10 +696,6 @@ with tab_vip:
             home_name = home_team.get("name", "Home")
             away_name = away_team.get("name", "Away")
             try:
-                home_id = home_team.get("id")
-                away_id = away_team.get("id")
-                if not home_id or not away_id:
-                    raise ValueError("API-Football did not provide a valid team ID for both clubs.")
                 league_slug = ninjas_league_slug(league.get("name", ""))
                 home_matches, home_match_name = load_ninjas_recent_matches(ninjas_key, home_name, league_slug or "")
                 away_matches, away_match_name = load_ninjas_recent_matches(ninjas_key, away_name, league_slug or "")
