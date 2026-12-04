@@ -159,7 +159,7 @@ def poisson_probs(lam: float, max_goals: int = 10):
 
 def analyse(home_xg: float, away_xg: float):
     hp, ap = poisson_probs(home_xg), poisson_probs(away_xg)
-    home = draw = away = over15 = over25 = over35 = btts = 0.0
+    home = draw = away = over15 = over25 = over35 = under35 = under45 = btts = 0.0
     scorelines = []
     for h, ph in enumerate(hp):
         for a, pa in enumerate(ap):
@@ -176,6 +176,10 @@ def analyse(home_xg: float, away_xg: float):
                 over25 += p
             if h + a >= 4:
                 over35 += p
+            if h + a <= 3:
+                under35 += p
+            if h + a <= 4:
+                under45 += p
             if h > 0 and a > 0:
                 btts += p
             scorelines.append((p, f"{h}-{a}"))
@@ -188,6 +192,10 @@ def analyse(home_xg: float, away_xg: float):
         "Over 2.5": over25,
         "Under 2.5": 1 - over25,
         "Over 3.5": over35,
+        "Under 3.5": under35,
+        "Under 4.5": under45,
+        "Double Chance 1X": home + draw,
+        "Double Chance X2": away + draw,
         "BTTS Yes": btts,
         "BTTS No": 1 - btts,
         "Top scores": scorelines[:5],
@@ -332,6 +340,35 @@ def estimate_goal_rates(home_form, away_form):
         + 0.20 * 1.15
     )
     return max(0.10, min(home_rate, 4.5)), max(0.10, min(away_rate, 4.5))
+
+
+def select_market_from_form(home_stats, away_stats):
+    """Create transparent goal-rate probabilities and rank common pre-match markets."""
+    home_rate, away_rate = estimate_goal_rates(home_stats, away_stats)
+    probabilities = analyse(home_rate, away_rate)
+    candidates = [
+        ("Double Chance 1X", probabilities["Double Chance 1X"]),
+        ("Double Chance X2", probabilities["Double Chance X2"]),
+        ("Home Win", probabilities["Home win"]),
+        ("Away Win", probabilities["Away win"]),
+        ("Over 1.5 Goals", probabilities["Over 1.5"]),
+        ("Over 2.5 Goals", probabilities["Over 2.5"]),
+        ("Under 2.5 Goals", probabilities["Under 2.5"]),
+        ("Under 3.5 Goals", probabilities["Under 3.5"]),
+        ("Under 4.5 Goals", probabilities["Under 4.5"]),
+        ("BTTS — Yes", probabilities["BTTS Yes"]),
+        ("BTTS — No", probabilities["BTTS No"]),
+    ]
+    candidates.sort(key=lambda item: item[1], reverse=True)
+    return {
+        "home_rate": home_rate,
+        "away_rate": away_rate,
+        "probabilities": probabilities,
+        "ranked_markets": candidates,
+        "selected_market": candidates[0][0],
+        "selected_probability": candidates[0][1],
+        "fair_odds": (1 / candidates[0][1]) if candidates[0][1] > 0 else None,
+    }
 
 
 def render_match_card(competition, country, kickoff, home, away, market, odds, status="", probability=None):
@@ -605,105 +642,115 @@ with tab_vip:
     st.caption(f"Daily screening date: {report_date.strftime('%A, %d %B %Y')} • Africa/Dar_es_Salaam (EAT)")
     st.metric("Daily candidate games", f"{min(7, len(st.session_state.fia_fixtures))} / 7")
 
-    # Date-specific market board requested by the user. Markets are populated,
-    # while odds and probabilities remain explicitly unverified until sourced.
-    if report_date == date(2026, 12, 3):
-        st.markdown("### Today's selected markets — 03/12/2026")
-        st.caption(
-            "Provisional market shortlist for the remaining fixtures. "
-            "Exact prices and FIA-calculated probabilities have not been verified; "
-            "do not treat these as approved or guaranteed bets."
-        )
-        todays_markets = [
-            ("Saudi Pro League", "Saudi Arabia", "20:30 EAT", "Al Hilal", "Al Diriyah", "Al Hilal Double Chance (1X)", "Provisional market • odds not verified"),
-            ("Copa del Rey", "Spain", "21:00 EAT", "Atlético Paso", "Sevilla", "Sevilla Double Chance (X2)", "Provisional market • odds not verified"),
-            ("Copa del Rey", "Spain", "21:00 EAT", "Real Ávila", "Getafe", "Getafe Double Chance (X2)", "Provisional market • odds not verified"),
-            ("Premier League", "England", "23:00 EAT", "Tottenham", "Fulham", "Tottenham Double Chance (1X)", "Provisional market • odds not verified"),
-            ("Coppa Italia", "Italy", "23:00 EAT", "Juventus", "Sassuolo", "Juventus Double Chance (1X) & Under 4.5 Goals", "Provisional market • odds not verified"),
-            ("KNVB Beker", "Netherlands", "23:00 EAT", "Ajax", "FC Den Bosch", "Ajax Double Chance (1X) & Over 1.5 Goals", "Provisional market • odds not verified"),
-            ("Copa del Rey", "Spain", "23:00 EAT", "Real Jaén", "Valencia", "Valencia Double Chance (X2) & Over 1.5 Goals", "Provisional market • odds not verified"),
-        ]
-        inject_match_card_style()
-        for competition, country, kickoff, home, away, market, status in todays_markets:
-            render_match_card(
-                competition, country, kickoff, home, away, market, "—", status
-            )
-        st.caption(
-            "Odds: not verified. True probabilities: not calculated by FIA. "
-            "The 80% ULTRA SAFETY badge is intentionally withheld until a probability "
-            "is calculated and validated for the exact selected market."
-        )
-    # Researched external market shortlist for Friday 04/12/2026.
-    if report_date == date(2026, 12, 4):
-        st.markdown("### Market selections — Friday 04/12/2026")
-        st.caption(
-            "Markets and reference prices collected from published third-party odds/prediction pages. "
-            "These are not live bookmaker quotes or FIA-validated probabilities; confirm the exact price "
-            "and market in your sportsbook before considering a bet."
-        )
-        researched_markets = [
-            ("La Liga", "Spain", "23:00 EAT", "Alaves", "Espanyol", "Under 3.5 Goals", "1.28", "Third-party estimate: 78% • price is a reference"),
-            ("Serie A", "Italy", "22:45 EAT", "Bologna", "AS Roma", "Over 1.5 Goals", "1.20", "Third-party estimate: 80% • price is a reference"),
-            ("Bundesliga", "Germany", "22:30 EAT", "Bayern Munich", "SC Paderborn", "Over 2.5 Goals", "1.25", "Third-party estimate: 73% • price is a reference"),
-            ("Ligue 1", "France", "22:45 EAT", "Toulouse", "Paris Saint-Germain", "Both Teams to Score — YES", "1.57", "Third-party estimate: 64% • price is a reference"),
-            ("Eredivisie", "Netherlands", "22:00 EAT", "Telstar", "Groningen", "Over 2.5 Goals", "1.48", "Third-party estimate: 69% • price is a reference"),
-            ("Primeira Liga", "Portugal", "23:15 EAT", "Sporting CP", "Maritimo", "Sporting CP to Win", "1.17", "Third-party estimate: 72% • price is a reference"),
-        ]
-        inject_match_card_style()
-        for competition, country, kickoff, home, away, market, odds, status in researched_markets:
-            render_match_card(
-                competition, country, kickoff, home, away, market,
-                odds, status
-            )
-        st.markdown("**Research sources**")
-        st.markdown(
-            "- [GoalNumbers — 4 December predictions](https://www.goalnumbers.com/predictions/2026-12-04)\n"
-            "- [Oddschecker — football odds](https://www.oddschecker.com/Football)\n"
-            "- [WBookie — 4 December odds comparison](https://www.wbookie.com/en/odds?date=2026-12-04)\n"
-            "- [PredictStats — 4 December match statistics](https://predictstats.com/en/football-stats-predictions/2026-12-04)"
-        )
+    st.markdown("### Automatic market analysis")
+    current_fixtures = st.session_state.fia_fixtures
+    if not current_fixtures:
+        st.info("Load today's fixtures in the sidebar. FIA will then analyse the available matches.")
+    elif not ninjas_key:
         st.warning(
-            "No selection is marked VIP Approved. The percentages are external estimates, not FIA model outputs. "
-            "No ULTRA SAFETY badge is applied. Odds can move or differ by bookmaker."
+            "Automatic market analysis needs API_NINJAS_KEY in Streamlit Secrets. "
+            "Add it privately in Streamlit Cloud; never paste the key into chat or GitHub."
         )
-
-    st.info(
-        "FIA displays up to seven daily candidate games, ranked by kick-off time when full "
-        "research is unavailable. Candidate status is not the same as an approved or validated bet."
-    )
-    st.markdown("#### Approval gates")
-    gate_rows = [
-        {"Required evidence": "At least 5–10 recent competitive matches per team", "Current FIA status": "Partial — recent results only, subject to provider coverage"},
-        {"Required evidence": "Home/away splits, goals, clean sheets and failed-to-score", "Current FIA status": "Partial — calculated from available API Ninjas results"},
-        {"Required evidence": "At least 5 relevant H2H matches where available", "Current FIA status": "Not connected"},
-        {"Required evidence": "Verified xG, xGA, non-penalty xG and expected threat", "Current FIA status": "Not connected — current goal rates are not xG"},
-        {"Required evidence": "League position, opponent-adjusted strength and Elo", "Current FIA status": "Not connected"},
-        {"Required evidence": "Injuries, suspensions and probable/confirmed lineups", "Current FIA status": "Not connected"},
-        {"Required evidence": "Tactics, motivation, fatigue, rotation and schedule congestion", "Current FIA status": "Not verified"},
-        {"Required evidence": "First-half and second-half performance", "Current FIA status": "Not connected"},
-        {"Required evidence": "Three verified bookmaker prices for identical markets", "Current FIA status": "Not connected"},
-        {"Required evidence": "Overround, fair odds, EV, value and closing-line value", "Current FIA status": "Blocked until verified odds are available"},
-        {"Required evidence": "Backtesting, walk-forward validation and calibration", "Current FIA status": "Not implemented"},
-        {"Required evidence": "Brier score, log loss, drawdown and probability of ruin", "Current FIA status": "Not implemented — requires settled pick history and staking assumptions"},
-    ]
-    st.dataframe(pd.DataFrame(gate_rows), use_container_width=True, hide_index=True)
-
-    with st.expander("Raw fixture feed — optional; not market recommendations"):
-        current_fixtures = st.session_state.fia_fixtures
-        if current_fixtures:
-            raw_rows = []
-            for item in current_fixtures:
-                teams = item.get("teams", {})
-                league = item.get("league", {})
-                fixture = item.get("fixture", {})
-                raw_rows.append({
-                    "Kick-off (EAT)": format_kickoff_eat(fixture.get("date", "")),
-                    "Competition": league.get("name", "Unknown"),
-                    "Fixture": f"{teams.get('home', {}).get('name', 'Home')} vs {teams.get('away', {}).get('name', 'Away')}",
+    else:
+        ranked_fixtures = sorted(
+            current_fixtures,
+            key=lambda item: item.get("fixture", {}).get("timestamp", 0)
+        )[:7]
+        st.caption(
+            "FIA analyses up to seven fixtures using each team's latest completed results "
+            "and its Poisson goal model. Markets are ranked by estimated probability. "
+            "These are model estimates, not guarantees or bookmaker value signals."
+        )
+        inject_match_card_style()
+        analysis_results = []
+        progress = st.progress(0, text="Preparing match analysis...")
+        for index, item in enumerate(ranked_fixtures):
+            teams = item.get("teams", {})
+            league = item.get("league", {})
+            fixture = item.get("fixture", {})
+            home_team = teams.get("home", {})
+            away_team = teams.get("away", {})
+            home_name = home_team.get("name", "Home")
+            away_name = away_team.get("name", "Away")
+            try:
+                home_matches = load_ninjas_recent_matches(ninjas_key, home_name)
+                away_matches = load_ninjas_recent_matches(ninjas_key, away_name)
+                home_stats = team_form_ninjas(home_matches, home_name)
+                away_stats = team_form_ninjas(away_matches, away_name)
+                result = select_market_from_form(home_stats, away_stats)
+                result.update({
+                    "competition": league.get("name", "Competition"),
+                    "country": league.get("country", ""),
+                    "kickoff": format_kickoff_eat(fixture.get("date", "")),
+                    "home": home_name,
+                    "away": away_name,
+                    "home_played": home_stats["played"],
+                    "away_played": away_stats["played"],
+                    "home_form": home_stats["record"],
+                    "away_form": away_stats["record"],
+                    "status": "MODEL ESTIMATE • BOOKMAKER ODDS NOT CONNECTED",
+                    "error": None,
                 })
-            st.dataframe(pd.DataFrame(raw_rows), use_container_width=True, hide_index=True)
-        else:
-            st.info("Load fixtures in the sidebar to view the raw provider feed.")
+                analysis_results.append(result)
+            except Exception as exc:
+                analysis_results.append({
+                    "competition": league.get("name", "Competition"),
+                    "country": league.get("country", ""),
+                    "kickoff": format_kickoff_eat(fixture.get("date", "")),
+                    "home": home_name,
+                    "away": away_name,
+                    "error": str(exc),
+                })
+            progress.progress((index + 1) / max(1, len(ranked_fixtures)),
+                               text=f"Analysing {index + 1} of {len(ranked_fixtures)} matches...")
+        progress.empty()
+
+        successful = [item for item in analysis_results if not item.get("error")]
+        successful.sort(key=lambda item: item["selected_probability"], reverse=True)
+        if successful:
+            st.markdown("#### Ranked market selections")
+            for rank, result in enumerate(successful, start=1):
+                probability_pct = result["selected_probability"] * 100
+                fair_odds = result["fair_odds"]
+                render_match_card(
+                    result["competition"], result["country"], result["kickoff"],
+                    result["home"], result["away"], result["selected_market"],
+                    "Odds unavailable",
+                    f"MODEL ESTIMATE • {probability_pct:.1f}% • Fair odds {fair_odds:.2f} • Bookmaker price not connected",
+                    probability=probability_pct if probability_pct >= 80 else None,
+                )
+                with st.expander(f"Rank #{rank} — model evidence: {result['home']} vs {result['away']}"):
+                    st.write(
+                        f"Recent sample: {result['home']} {result['home_form']} "
+                        f"({result['home_played']} matches); {result['away']} {result['away_form']} "
+                        f"({result['away_played']} matches)."
+                    )
+                    st.write(
+                        f"Estimated goals: {result['home']} {result['home_rate']:.2f}; "
+                        f"{result['away']} {result['away_rate']:.2f}. "
+                        "These are goal-average proxies, not provider xG."
+                    )
+                    market_table = [
+                        {"Market": name, "Model probability": f"{prob * 100:.1f}%",
+                         "Fair odds": f"{(1 / prob):.2f}" if prob > 0 else "—"}
+                        for name, prob in result["ranked_markets"][:6]
+                    ]
+                    st.dataframe(pd.DataFrame(market_table), use_container_width=True, hide_index=True)
+            st.warning(
+                "Important: FIA now selects markets from its own form-based model, but live bookmaker odds, "
+                "injuries, confirmed lineups and independent probability calibration are not yet integrated. "
+                "Fair odds are model-implied prices, not prices offered by a bookmaker. The 80% badge is a "
+                "numerical threshold only and does not mean a bet is safe."
+            )
+        failed = [item for item in analysis_results if item.get("error")]
+        if failed:
+            st.markdown("#### Matches FIA could not analyse")
+            for item in failed:
+                st.caption(
+                    f"{item['home']} vs {item['away']} — analysis unavailable: {item['error']}"
+                )
+        if not successful:
+            st.error("No match had enough usable recent-results data for FIA to calculate a market probability.")
 
     st.markdown("#### Required VIP report format")
     st.caption("Every approved or fallback selection must use this full report structure. Unknown or unavailable evidence is explicitly labelled; model estimates are never presented as verified facts.")
