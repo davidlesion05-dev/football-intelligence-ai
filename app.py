@@ -646,8 +646,8 @@ with tab_vip:
             ("Serie A", "Italy", "22:45 EAT", "Bologna", "AS Roma", "Over 1.5 Goals", "1.20", "Third-party estimate: 80% • price is a reference"),
             ("Bundesliga", "Germany", "22:30 EAT", "Bayern Munich", "SC Paderborn", "Over 2.5 Goals", "1.25", "Third-party estimate: 73% • price is a reference"),
             ("Ligue 1", "France", "22:45 EAT", "Toulouse", "Paris Saint-Germain", "Both Teams to Score — YES", "1.57", "Third-party estimate: 64% • price is a reference"),
-            ("Eredivisie", "Netherlands", "23:00 EAT", "Telstar", "Groningen", "Over 2.5 Goals", "1.48", "Third-party estimate: 69% • price is a reference"),
-            ("Primeira Liga", "Portugal", "00:15 EAT (05 Dec)", "Sporting CP", "Maritimo", "Sporting CP to Win", "1.17", "Third-party estimate: 72% • price is a reference"),
+            ("Eredivisie", "Netherlands", "22:00 EAT", "Telstar", "Groningen", "Over 2.5 Goals", "1.48", "Third-party estimate: 69% • price is a reference"),
+            ("Primeira Liga", "Portugal", "23:15 EAT", "Sporting CP", "Maritimo", "Sporting CP to Win", "1.17", "Third-party estimate: 72% • price is a reference"),
         ]
         inject_match_card_style()
         for competition, country, kickoff, home, away, market, odds, status in researched_markets:
