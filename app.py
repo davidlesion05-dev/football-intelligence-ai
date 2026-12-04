@@ -147,6 +147,7 @@ def ninjas_league_slug(league_name: str):
         (("copa libertadores", "libertadores"), "libertadores"),
         (("copa sudamericana", "sudamericana"), "sudamericana"),
         (("senegal ligue 1", "ligue 1 senegal", "premier league senegal"), "premiereligue"),
+        (("ligue 1", "french ligue 1"), "ligue1"),
     ]
     for phrases, slug in mappings:
         if any(phrase in name for phrase in phrases):
@@ -167,6 +168,7 @@ def load_ninjas_recent_matches(api_key: str, team_name: str, league_slug: str = 
     aliases = {
         "bayern munchen": ["Bayern Munich", "FC Bayern Munich", "FC Bayern München"],
         "bayern munich": ["Bayern München", "FC Bayern München", "FC Bayern Munich"],
+        "toulouse": ["Toulouse FC", "Toulouse Football Club", "TOU"],
         "penarol": ["Peñarol", "Club Atlético Peñarol"],
         "liverpool montevideo": ["Liverpool FC (Montevideo)", "Liverpool Fútbol Club"],
     }
