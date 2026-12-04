@@ -85,51 +85,73 @@ API_NINJAS_URL = "https://api.api-ninjas.com/v1/soccermatches"
 API_NINJAS_CLUBS_URL = "https://api.api-ninjas.com/v1/soccerclubs"
 
 
+def ninjas_league_slug(league_name: str):
+    """Map common API-Football competition labels to API Ninjas league codes."""
+    name = " ".join(str(league_name or "").casefold().replace("&", "and").split())
+    aliases = {
+        "premier league": "epl", "english premier league": "epl",
+        "la liga": "laliga", "laliga": "laliga",
+        "bundesliga": "bundesliga", "2. bundesliga": "bundesliga2", "bundesliga 2": "bundesliga2",
+        "serie a": "seriea", "serie a": "seriea", "ligue 1": "ligue1",
+        "champions league": "ucl", "uefa champions league": "ucl",
+        "europa league": "uel", "uefa europa league": "uel",
+        "eredivisie": "eredivisie", "fa cup": "facup", "the fa cup": "facup",
+        "efl cup": "eflcup", "carabao cup": "eflcup", "copa del rey": "copadelrey",
+        "coppa italia": "coppaitalia", "dfb pokal": "dfbpokal",
+        "ligue 2": "ligue2", "championship": "championship",
+        "league one": "leagueone", "league one (england)": "leagueone",
+        "primeira liga": "primeiraliga", "portuguese primeira liga": "primeiraliga",
+        "belgian pro league": "belgianproleague", "scottish premiership": "scottishpremiership",
+        "saudi pro league": "saudiproleague", "j1 league": "j1league",
+        "brasileirao": "brasileirao", "liga mx": "ligamx",
+        "mls": "mls", "major league soccer": "mls",
+        "club world cup": "clubworldcup", "afcon": "afcon",
+        "asian cup": "asiancup", "euro": "euro",
+    }
+    return aliases.get(name)
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
-def load_ninjas_recent_matches(api_key: str, team_name: str):
-    """Load current-season results; resolve provider team IDs when name lookup is rejected."""
+def load_ninjas_recent_matches(api_key: str, team_name: str, league_slug: str = ""):
+    """Resolve the provider's permanent club ID, then retrieve current-season matches."""
     headers = {"X-Api-Key": api_key}
-    response = requests.get(
-        API_NINJAS_URL,
+    clubs_response = requests.get(
+        API_NINJAS_CLUBS_URL,
         headers=headers,
         params={"team": team_name},
         timeout=25,
     )
+    resolved_name = team_name
+    team_id = None
+    if clubs_response.ok:
+        clubs = clubs_response.json()
+        if isinstance(clubs, dict):
+            clubs = [clubs]
+        if isinstance(clubs, list) and clubs:
+            wanted = " ".join(team_name.casefold().split())
+            exact = [
+                club for club in clubs
+                if isinstance(club, dict)
+                and " ".join(str(club.get("name", "")).casefold().split()) == wanted
+            ]
+            candidate = exact[0] if exact else (clubs[0] if len(clubs) == 1 and isinstance(clubs[0], dict) else None)
+            if candidate and candidate.get("team_id"):
+                team_id = candidate["team_id"]
+                resolved_name = candidate.get("name") or team_name
 
-    # Some provider records use a different canonical name or team ID (notably
-    # national and women's teams). Try resolving the name through the clubs endpoint.
-    if response.status_code == 400:
-        clubs_response = requests.get(
-            API_NINJAS_CLUBS_URL,
-            headers=headers,
-            params={"team": team_name},
-            timeout=25,
-        )
-        if clubs_response.ok:
-            clubs = clubs_response.json()
-            if isinstance(clubs, dict):
-                clubs = [clubs]
-            if isinstance(clubs, list):
-                wanted = " ".join(team_name.casefold().split())
-                for club in clubs:
-                    if not isinstance(club, dict):
-                        continue
-                    candidate = " ".join(str(club.get("name", "")).casefold().split())
-                    if candidate == wanted and club.get("team_id"):
-                        response = requests.get(
-                            API_NINJAS_URL,
-                            headers=headers,
-                            params={"team": club["team_id"]},
-                            timeout=25,
-                        )
-                        break
-
+    params = {"team": team_id} if team_id else {"team": team_name, "league": league_slug}
+    if not params.get("league"):
+        params.pop("league", None)
+    response = requests.get(API_NINJAS_URL, headers=headers, params=params, timeout=25)
     if not response.ok:
         detail = response.text[:500].strip()
+        hint = (
+            "Club ID lookup did not resolve this team. "
+            "The competition may not be covered by API Ninjas or may need a supported league code."
+        )
         raise RuntimeError(
             f"API Ninjas rejected team '{team_name}' (HTTP {response.status_code}). "
-            f"Provider message: {detail or 'No error details returned.'} "
-            "The team may be unsupported or may need a provider team ID."
+            f"Provider message: {detail or 'No error details returned.'} {hint}"
         )
     payload = response.json()
     if isinstance(payload, dict) and payload.get("error"):
@@ -144,7 +166,7 @@ def load_ninjas_recent_matches(api_key: str, team_name: str):
         and item.get("league") != "friendlies"
     ]
     completed.sort(key=lambda item: item.get("start_time", ""), reverse=True)
-    return completed[:10]
+    return completed[:10], resolved_name
 
 
 def poisson_probs(lam: float, max_goals: int = 10):
@@ -473,7 +495,7 @@ with st.sidebar:
         help="Store as API_FOOTBALL_KEY in Streamlit Secrets.",
     )
     ninjas_key = get_ninjas_secret_key()
-    st.caption("Recent team results: API Ninjas")
+    st.caption("Recent team results: API Ninjas (current season)")
     if ninjas_key:
         st.success("API Ninjas key detected")
     else:
@@ -568,14 +590,15 @@ with tab_model:
                     with st.spinner("Retrieving each team's latest completed matches..."):
                         home_name = home_team.get("name", "")
                         away_name = away_team.get("name", "")
-                        home_matches = load_ninjas_recent_matches(ninjas_key, home_name)
-                        away_matches = load_ninjas_recent_matches(ninjas_key, away_name)
-                        home_stats = team_form_ninjas(home_matches, home_name)
-                        away_stats = team_form_ninjas(away_matches, away_name)
+                        league_slug = ninjas_league_slug(selected_fixture.get("league", {}).get("name", ""))
+                        home_matches, home_match_name = load_ninjas_recent_matches(ninjas_key, home_name, league_slug or "")
+                        away_matches, away_match_name = load_ninjas_recent_matches(ninjas_key, away_name, league_slug or "")
+                        home_stats = team_form_ninjas(home_matches, home_match_name)
+                        away_stats = team_form_ninjas(away_matches, away_match_name)
                         home_rate, away_rate = estimate_goal_rates(home_stats, away_stats)
                         model = analyse(home_rate, away_rate)
                     st.markdown(f"### {home_team.get('name')} vs {away_team.get('name')}")
-                    st.caption("Recent form source: API Ninjas current-season results; up to ten latest completed non-friendly matches. Coverage and exact team-name matching vary by competition.")
+                    st.caption("Recent form source: API Ninjas current-season results; club IDs are resolved where available, with a league-code fallback. Up to ten latest completed non-friendly matches.")
                     c1, c2 = st.columns(2)
                     with c1:
                         st.markdown(f"**{home_team.get('name')}**")
@@ -646,9 +669,9 @@ with tab_vip:
     current_fixtures = st.session_state.fia_fixtures
     if not current_fixtures:
         st.info("Load today's fixtures in the sidebar. FIA will then analyse the available matches.")
-    elif not api_key:
+    elif not ninjas_key:
         st.warning(
-            "Automatic market analysis needs API_FOOTBALL_KEY in Streamlit Secrets. "
+            "Daily VIP recent-form analysis needs API_NINJAS_KEY in Streamlit Secrets. "
             "Add it privately in Streamlit Cloud; never paste the key into chat or GitHub."
         )
     else:
@@ -658,7 +681,7 @@ with tab_vip:
         )[:7]
         st.caption(
             "FIA analyses up to seven fixtures using each team's latest completed results "
-            "from API-Football and its Poisson goal model. Markets are ranked by estimated probability. "
+            "from API Ninjas current-season results and its Poisson goal model. Markets are ranked by estimated probability. "
             "These are model estimates, not guarantees or bookmaker value signals."
         )
         inject_match_card_style()
@@ -677,10 +700,11 @@ with tab_vip:
                 away_id = away_team.get("id")
                 if not home_id or not away_id:
                     raise ValueError("API-Football did not provide a valid team ID for both clubs.")
-                home_matches = load_recent_matches(api_key, int(home_id))
-                away_matches = load_recent_matches(api_key, int(away_id))
-                home_stats = team_form(home_matches, int(home_id))
-                away_stats = team_form(away_matches, int(away_id))
+                league_slug = ninjas_league_slug(league.get("name", ""))
+                home_matches, home_match_name = load_ninjas_recent_matches(ninjas_key, home_name, league_slug or "")
+                away_matches, away_match_name = load_ninjas_recent_matches(ninjas_key, away_name, league_slug or "")
+                home_stats = team_form_ninjas(home_matches, home_match_name)
+                away_stats = team_form_ninjas(away_matches, away_match_name)
                 result = select_market_from_form(home_stats, away_stats)
                 result.update({
                     "competition": league.get("name", "Competition"),
